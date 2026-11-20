@@ -4,6 +4,7 @@ Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
 ## 1.1.0 – 2026-11-20
 
+- Interfaz: ya no aparece el botón Deploy ni las opciones de desarrollador de Streamlit (Rerun, Clear cache). El menú conserva el cambio entre tema claro y oscuro.
 - Etapa 4: el PAC vigente (valor de RECURSOS para los Subfideicomisos del PAC y los Programas 0001 y 0002) ya no está fijo en el código: se escribe en el campo «PAC vigente» de la interfaz (o con `--param current_pac` en la CLI). La herramienta propone el último valor usado, que guarda en `parametros.json`, y lo deja en el log de ejecución. Si el campo queda vacío, no se puede procesar.
 - Núcleo: las etapas pueden declarar parámetros (`PARAMETERS`), valores que el usuario escribe al procesar porque cambian con el tiempo.
 - Etapa 4: PERIODO_DE_COBRO se calcula a partir de los meses que menciona CONCEPTO, por nombre completo o abreviatura, y se escribe como texto (no como fórmula): «Febrero de 2026» o, si abarca varios meses, «Febrero a Marzo de 2026» (regla TRA-414). El año es el que sigue al último mes; si CONCEPTO no lo trae, el de FECHA_DE_PAGO. Si no menciona ningún mes, la celda queda vacía y el log lo indica.
