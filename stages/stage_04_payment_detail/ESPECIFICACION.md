@@ -301,6 +301,7 @@ Después de asignar VIGENCIA, la columna AD (CONTRATO_2) se escribe en cada fila
 Solo si se cargó la Ejecución presupuestal. Su objetivo es identificar contratos con más de una fuente de recursos.
 
 1. Por cada registro con CONTRATO numérico (columna O, el resultado de su fórmula) y VIGENCIA (columna P), se buscan en la Ejecución presupuestal los registros con el mismo CONTRATO (columna E) y AÑO CONTRATO (columna F) y PENDIENTE POR PAGAR (columna AG) **mayor que 0**. El contrato y el año se comparan como número (303, «303» y 0303 son el mismo); un PENDIENTE POR PAGAR vacío, en 0, negativo o que no es un número no cuenta.
+   **Caso especial:** los registros con la fuente **CLAUSULAS DE APREMIO** se incluyen sin importar su PENDIENTE POR PAGAR (aunque sea 0, negativo o esté vacío). La fuente se compara sin mayúsculas, tildes ni espacios sobrantes (`ALWAYS_INCLUDED_SOURCES` en `config.py`).
 2. Si se encuentra uno o varios, la columna nueva **FUENTES_EJECUCION_PRESUPUESTAL**, a la derecha de RANGO, toma los nombres distintos de sus fuentes de recursos (FUENTE DE RECURSOS FIN_FOR_004, columna P), sin repetir, en el orden en que aparecen y separados por coma, aunque se encuentre un solo registro: `PGN`, `PGN, FONDO PAZ (CONVENIO 736-2022)`. No se indica cuántos registros hay de cada fuente.
 3. Si no se encuentra ninguno, o el registro no tiene CONTRATO numérico o VIGENCIA, la celda queda vacía; el log de ejecución solo indica cuántos.
 4. El log de ejecución lista con ✗ los contratos con más de una fuente, para revisarlos.

@@ -105,6 +105,9 @@ BUDGET_PENDING_COLUMN = "PENDIENTE POR PAGAR"
 BUDGET_SOURCE_COLUMN = "FUENTE DE RECURSOS FIN_FOR_004"
 BUDGET_SOURCES_COLUMN = "FUENTES_EJECUCION_PRESUPUESTAL"   # Columna nueva del archivo de salida
 SOURCES_SEPARATOR = ", "
+# Fuentes que se incluyen sin importar el PENDIENTE POR PAGAR (aunque sea 0, negativo o vacío).
+# Se comparan sin mayúsculas, tildes ni espacios sobrantes.
+ALWAYS_INCLUDED_SOURCES = ["CLAUSULAS DE APREMIO"]
 # Máximo de contratos que se listan en el log de ejecución.
 MAX_CONTRACTS_IN_NOTE = 20
 
@@ -648,8 +651,9 @@ RULES = {
         "numérico y VIGENCIA, los registros del mismo CONTRATO y AÑO CONTRATO con PENDIENTE POR PAGAR mayor "
         "que 0, y escribir los nombres distintos de sus fuentes de recursos (FUENTE DE RECURSOS FIN_FOR_004), "
         "separados por coma, en la columna nueva FUENTES_EJECUCION_PRESUPUESTAL, a la derecha, aunque se "
-        "encuentre un solo registro (por ejemplo, «PGN, FONDO PAZ (CONVENIO 736-2022)»). Si no se encuentra "
-        "ninguno, la celda queda vacía"
+        "encuentre un solo registro (por ejemplo, «PGN, FONDO PAZ (CONVENIO 736-2022)»). La fuente CLAUSULAS "
+        "DE APREMIO se incluye sin importar el PENDIENTE POR PAGAR. Si no se encuentra ninguno, la celda "
+        "queda vacía"
     ),
 }
 

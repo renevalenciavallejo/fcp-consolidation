@@ -14,6 +14,7 @@ from core.cleaning import clean_text, comparable_text, normalize_code, parse_num
 from core.settings import SOURCE_FILE, SOURCE_ROW
 from core.writer import ExcelFormula
 from stages.stage_04_payment_detail.config import (
+    ALWAYS_INCLUDED_SOURCES,
     BENEFICIARIES_COLUMN,
     BENEFICIARIES_PREFIX,
     BUDGET_CONTRACT_COLUMN,
@@ -521,23 +522,33 @@ def pending_sources(budget: pd.DataFrame) -> dict[tuple[str, str], list[str]]:
     Regla VAL-401.
 
     Un PENDIENTE POR PAGAR vacío o que no es un número no cuenta, ni un registro sin fuente.
+    Excepción: las fuentes de ALWAYS_INCLUDED_SOURCES (CLAUSULAS DE APREMIO) se incluyen sin
+    importar el PENDIENTE POR PAGAR.
     """
+    always_included = {comparable_text(source) for source in ALWAYS_INCLUDED_SOURCES}
     sources: dict[tuple[str, str], list[str]] = {}
     for contract, year, pending, source in zip(
         budget[BUDGET_CONTRACT_COLUMN], budget[BUDGET_YEAR_COLUMN],
         budget[BUDGET_PENDING_COLUMN], budget[BUDGET_SOURCE_COLUMN],
     ):
-        try:
-            amount = parse_number(pending)
-        except ValueError:
+        if is_empty(contract) or is_empty(year) or is_empty(source):
             continue
-        if amount is None or amount <= 0 or is_empty(contract) or is_empty(year) or is_empty(source):
+        if comparable_text(source) not in always_included and not has_pending_amount(pending):
             continue
         found = sources.setdefault((_contract_key(contract), _contract_key(year)), [])
         text = clean_text(str(source))
         if text and text not in found:
             found.append(text)
     return sources
+
+
+def has_pending_amount(pending: object) -> bool:
+    """Si el PENDIENTE POR PAGAR es mayor que 0. Vacío o que no es un número: no. Regla VAL-401."""
+    try:
+        amount = parse_number(pending)
+    except ValueError:
+        return False
+    return amount is not None and amount > 0
 
 
 def _contract_key(value: object) -> str:

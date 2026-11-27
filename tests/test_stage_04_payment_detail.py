@@ -733,6 +733,26 @@ def test_budget_sources_are_distinct_pending_sources_of_the_contract_and_year():
     assert "1 registros con más de una fuente de recursos" in lines and "(1 contratos: 303-2026)" in lines
 
 
+def test_penalty_clauses_source_is_included_whatever_the_pending_amount():
+    audit = AuditLog(stage_rules(stage_04_payment_detail))
+    audit.step("Buscando las fuentes de recursos")
+    detail = pd.DataFrame({
+        "CONCEPTO": ["DS_1_303_CONTRATO_303-2026_PAGO", "DS_1_40_CONTRATO_40-2026_PAGO"],
+        "CONTRATO": None,
+        "VIGENCIA": [2026, 2026],
+    }, dtype=object)
+    detail["_source_file"], detail["_source_row"] = "ety.xlsx", [2, 3]
+    budget = pd.DataFrame([
+        budget_row(303.0, 2026.0, "PGN", 100.0),
+        budget_row(303.0, 2026.0, "CLAUSULAS DE APREMIO", 0.0),     # Pendiente 0: sí cuenta
+        budget_row(303.0, 2026.0, "OTROS", 0.0),                    # Pendiente 0: no cuenta
+        budget_row(40.0, 2026.0, " Cláusulas de  apremio ", None),  # Vacío, con tildes y espacios
+        budget_row(40.0, 2025.0, "CLAUSULAS DE APREMIO", 0.0),      # Otro año: no cuenta
+    ], dtype=object)
+    detail = add_budget_sources(detail, budget, audit)
+    assert list(detail["FUENTES_EJECUCION_PRESUPUESTAL"]) == ["PGN, CLAUSULAS DE APREMIO", "Cláusulas de apremio"]
+
+
 def test_budget_sources_column_is_added_at_the_right():
     budget = budget_file([budget_row(1, 2026, "PGN", 10)])
     result = run_stage(stage_04_payment_detail,
