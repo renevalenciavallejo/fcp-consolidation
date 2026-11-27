@@ -2,7 +2,7 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
-## Sin publicar
+## 1.4.1 – 2026-11-27
 
 - Etapa 4: en la validación con la Ejecución presupuestal (regla VAL-401), la fuente CLAUSULAS DE APREMIO se incluye en FUENTES_EJECUCION_PRESUPUESTAL sin importar el valor de PENDIENTE POR PAGAR (aunque sea 0).
 
