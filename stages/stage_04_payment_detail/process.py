@@ -14,16 +14,15 @@ from core.cleaning import clean_text, comparable_text, normalize_code, parse_num
 from core.settings import SOURCE_FILE, SOURCE_ROW
 from core.writer import ExcelFormula
 from stages.stage_04_payment_detail.config import (
+    ALWAYS_INCLUDED_SOURCES,
     BENEFICIARIES_COLUMN,
     BENEFICIARIES_PREFIX,
     BUDGET_CONTRACT_COLUMN,
     BUDGET_PENDING_COLUMN,
     BUDGET_SOURCE_COLUMN,
     BUDGET_SOURCES_COLUMN,
-    BUDGET_EMPTY_SOURCE,
+    BUDGET_YEAR_COLUMN,
     MAX_CONTRACTS_IN_NOTE,
-    MIN_BUDGET_RECORDS,
-    SOURCE_COUNT,
     OPTIONAL_COLUMNS,
     SOURCES_SEPARATOR,
     COLUMN_MAPPING,
@@ -471,79 +470,89 @@ def add_budget_sources(detail: pd.DataFrame, budget: pd.DataFrame, audit: AuditL
 
     La Ejecución presupuestal es opcional: si no se cargó (o no tiene registros), no se
     agrega la columna y el log lo indica. Si se cargó, por cada registro con CONTRATO
-    numérico se buscan los registros de la Ejecución presupuestal del mismo contrato (el año
-    no cuenta) con PENDIENTE POR PAGAR mayor que 0. Si hay más de uno, aunque sean de la
-    misma fuente, la celda indica cuántos hay de cada fuente («PGN: 2, OTROS: 1»); con uno o
-    ninguno queda vacía (solo se cuenta en el log).
+    numérico y VIGENCIA se buscan los registros de la Ejecución presupuestal del mismo
+    contrato y año con PENDIENTE POR PAGAR mayor que 0, y se escriben los nombres distintos
+    de sus fuentes de recursos, en el orden en que aparecen y separados por coma, aunque se
+    encuentre un solo registro. Si no se encuentra ninguno, la celda queda vacía (solo se
+    cuenta en el log). Los contratos con más de una fuente se listan en el log con ✗.
     """
     if budget.empty:
         audit.note("No se cargó la Ejecución presupuestal: no se hace esta validación")
         return detail
     sources = pending_sources(budget)
-    values, contracts = [], []
-    without_contract = not_found = single = 0
-    for concept in detail[CONCEPT_COLUMN]:
+    values, multiple = [], []
+    without_contract = not_found = 0
+    for concept, validity in zip(detail[CONCEPT_COLUMN], detail[VALIDITY_COLUMN]):
         contract = contract_number("" if is_empty(concept) else str(concept))
-        if contract is None or not contract.isdigit():
+        if contract is None or not contract.isdigit() or is_empty(validity):
             without_contract += 1
             values.append(None)
             continue
-        counts = sources.get(_contract_key(contract), {})
-        records = sum(counts.values())
-        if records < MIN_BUDGET_RECORDS:
-            not_found += records == 0
-            single += records == 1
-            values.append(None)
-            continue
-        contracts.append(_contract_key(contract))
-        values.append(SOURCES_SEPARATOR.join(
-            SOURCE_COUNT.format(source=source, count=count) for source, count in counts.items()
-        ))
+        key = (_contract_key(contract), _contract_key(validity))
+        found = sources.get(key, [])
+        if not found:
+            not_found += 1
+        if len(found) > 1:
+            multiple.append(f"{key[0]}-{key[1]}")
+        values.append(SOURCES_SEPARATOR.join(found) if found else None)
     detail[BUDGET_SOURCES_COLUMN] = pd.Series(values, index=detail.index, dtype=object)
-    audit.column_added(BUDGET_SOURCES_COLUMN, "VAL-401", len(contracts))
+    filled = len(detail) - without_contract - not_found
+    audit.column_added(BUDGET_SOURCES_COLUMN, "VAL-401", filled)
     audit.note(
-        f"{BUDGET_SOURCES_COLUMN} asignada en {len(contracts)} de {len(detail)} registros (contrato con "
-        f"más de un registro con {BUDGET_PENDING_COLUMN} mayor que 0); vacía en {single} con un solo "
-        f"registro, en {not_found} sin registros y en {without_contract} sin {CONTRACT_COLUMN} numérico"
+        f"{BUDGET_SOURCES_COLUMN} asignada en {filled} de {len(detail)} registros; vacía en "
+        f"{not_found} cuyo contrato no tiene registros con {BUDGET_PENDING_COLUMN} mayor que 0 y en "
+        f"{without_contract} sin {CONTRACT_COLUMN} numérico o sin {VALIDITY_COLUMN}"
     )
-    if contracts:
-        unique = list(dict.fromkeys(contracts))
-        shown = ", ".join(unique[:MAX_CONTRACTS_IN_NOTE])
-        if len(unique) > MAX_CONTRACTS_IN_NOTE:
-            shown += f" y {len(unique) - MAX_CONTRACTS_IN_NOTE} más"
+    if multiple:
+        contracts = list(dict.fromkeys(multiple))
+        shown = ", ".join(contracts[:MAX_CONTRACTS_IN_NOTE])
+        if len(contracts) > MAX_CONTRACTS_IN_NOTE:
+            shown += f" y {len(contracts) - MAX_CONTRACTS_IN_NOTE} más"
         audit.note(
-            f"[VAL-401] {len(contracts)} registros cuyo contrato tiene más de un registro pendiente por "
-            f"pagar en la Ejecución presupuestal ({len(unique)} contratos: {shown}). Revíselos",
+            f"[VAL-401] {len(multiple)} registros con más de una fuente de recursos en la Ejecución "
+            f"presupuestal ({len(contracts)} contratos: {shown}). Revíselos",
             ok=False,
         )
     return detail
 
 
-def pending_sources(budget: pd.DataFrame) -> dict[str, dict[str, int]]:
-    """Número de registros de la Ejecución presupuestal con PENDIENTE POR PAGAR mayor que 0,
-    por contrato y fuente de recursos, en el orden en que aparecen. Regla VAL-401.
+def pending_sources(budget: pd.DataFrame) -> dict[tuple[str, str], list[str]]:
+    """Fuentes de recursos distintas de la Ejecución presupuestal por (contrato, año), solo
+    de los registros con PENDIENTE POR PAGAR mayor que 0, en el orden en que aparecen.
+    Regla VAL-401.
 
-    El año del contrato no se tiene en cuenta. Un PENDIENTE POR PAGAR vacío o que no es un
-    número no cuenta.
+    Un PENDIENTE POR PAGAR vacío o que no es un número no cuenta, ni un registro sin fuente.
+    Excepción: las fuentes de ALWAYS_INCLUDED_SOURCES (CLAUSULAS DE APREMIO) se incluyen sin
+    importar el PENDIENTE POR PAGAR.
     """
-    sources: dict[str, dict[str, int]] = {}
-    for contract, pending, source in zip(
-        budget[BUDGET_CONTRACT_COLUMN], budget[BUDGET_PENDING_COLUMN], budget[BUDGET_SOURCE_COLUMN],
+    always_included = {comparable_text(source) for source in ALWAYS_INCLUDED_SOURCES}
+    sources: dict[tuple[str, str], list[str]] = {}
+    for contract, year, pending, source in zip(
+        budget[BUDGET_CONTRACT_COLUMN], budget[BUDGET_YEAR_COLUMN],
+        budget[BUDGET_PENDING_COLUMN], budget[BUDGET_SOURCE_COLUMN],
     ):
-        try:
-            amount = parse_number(pending)
-        except ValueError:
+        if is_empty(contract) or is_empty(year) or is_empty(source):
             continue
-        if amount is None or amount <= 0 or is_empty(contract):
+        if comparable_text(source) not in always_included and not has_pending_amount(pending):
             continue
-        counts = sources.setdefault(_contract_key(contract), {})
-        text = BUDGET_EMPTY_SOURCE if is_empty(source) else clean_text(str(source)) or BUDGET_EMPTY_SOURCE
-        counts[text] = counts.get(text, 0) + 1
+        found = sources.setdefault((_contract_key(contract), _contract_key(year)), [])
+        text = clean_text(str(source))
+        if text and text not in found:
+            found.append(text)
     return sources
 
 
+def has_pending_amount(pending: object) -> bool:
+    """Si el PENDIENTE POR PAGAR es mayor que 0. Vacío o que no es un número: no. Regla VAL-401."""
+    try:
+        amount = parse_number(pending)
+    except ValueError:
+        return False
+    return amount is not None and amount > 0
+
+
 def _contract_key(value: object) -> str:
-    """Contrato para comparar: como código, sin ceros a la izquierda si es un número
+    """Contrato o año para comparar: como código, sin ceros a la izquierda si es un número
     (303, 303.0, «303» y «0303» son el mismo contrato) y sin mayúsculas si tiene letras."""
     text = normalize_code(value) or ""
     return str(int(text)) if text.isdigit() and text.isascii() else text.upper()

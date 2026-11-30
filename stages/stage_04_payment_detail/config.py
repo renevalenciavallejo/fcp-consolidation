@@ -94,19 +94,20 @@ INPUTS = {
 }
 
 # Fuentes de recursos de la Ejecución presupuestal (regla VAL-401). Por cada registro del
-# Detalle de pago con CONTRATO numérico, se buscan en la Ejecución presupuestal los registros
-# del mismo contrato (sin tener en cuenta el año) con PENDIENTE POR PAGAR mayor que 0. Si hay más
-# de uno (aunque sean de la misma fuente), la columna nueva, a la derecha de las del Detalle de
-# pago, indica cuántos hay de cada fuente (SOURCE_COUNT, separadas por SOURCES_SEPARATOR):
-# «PGN: 2, FONDO PAZ (CONVENIO 736-2022): 1». Con uno o ninguno, la celda queda vacía.
+# Detalle de pago con CONTRATO numérico y VIGENCIA, se buscan en la Ejecución presupuestal los
+# registros del mismo contrato y año con PENDIENTE POR PAGAR mayor que 0, y se escriben los
+# nombres distintos de sus fuentes de recursos (separados por SOURCES_SEPARATOR) en una columna
+# nueva, a la derecha de las del Detalle de pago, aunque se encuentre un solo registro:
+# «PGN, FONDO PAZ (CONVENIO 736-2022)». Si no se encuentra ninguno, la celda queda vacía.
 BUDGET_CONTRACT_COLUMN = "CONTRATO"
+BUDGET_YEAR_COLUMN = "AÑO CONTRATO"
 BUDGET_PENDING_COLUMN = "PENDIENTE POR PAGAR"
 BUDGET_SOURCE_COLUMN = "FUENTE DE RECURSOS FIN_FOR_004"
 BUDGET_SOURCES_COLUMN = "FUENTES_EJECUCION_PRESUPUESTAL"   # Columna nueva del archivo de salida
-MIN_BUDGET_RECORDS = 2              # Registros encontrados a partir de los cuales se llena la columna
-SOURCE_COUNT = "{source}: {count}"  # Cómo se escribe cada fuente con su número de registros
 SOURCES_SEPARATOR = ", "
-BUDGET_EMPTY_SOURCE = "(vacía)"     # Fuente que se muestra si el registro no tiene fuente
+# Fuentes que se incluyen sin importar el PENDIENTE POR PAGAR (aunque sea 0, negativo o vacío).
+# Se comparan sin mayúsculas, tildes ni espacios sobrantes.
+ALWAYS_INCLUDED_SOURCES = ["CLAUSULAS DE APREMIO"]
 # Máximo de contratos que se listan en el log de ejecución.
 MAX_CONTRACTS_IN_NOTE = 20
 
@@ -647,11 +648,12 @@ RULES = {
     ),
     "VAL-401": (
         "Si se carga la Ejecución presupuestal (opcional), buscar en ella, por cada registro con CONTRATO "
-        "numérico, los registros del mismo CONTRATO (sin tener en cuenta el año) con PENDIENTE POR PAGAR "
-        "mayor que 0. Si hay más de uno, aunque sean de la misma fuente, escribir en la columna nueva "
-        "FUENTES_EJECUCION_PRESUPUESTAL, a la derecha, cuántos hay de cada fuente de recursos (FUENTE DE "
-        "RECURSOS FIN_FOR_004), por ejemplo «PGN: 2, FONDO PAZ (CONVENIO 736-2022): 1». Con uno o ninguno, "
-        "la celda queda vacía"
+        "numérico y VIGENCIA, los registros del mismo CONTRATO y AÑO CONTRATO con PENDIENTE POR PAGAR mayor "
+        "que 0, y escribir los nombres distintos de sus fuentes de recursos (FUENTE DE RECURSOS FIN_FOR_004), "
+        "separados por coma, en la columna nueva FUENTES_EJECUCION_PRESUPUESTAL, a la derecha, aunque se "
+        "encuentre un solo registro (por ejemplo, «PGN, FONDO PAZ (CONVENIO 736-2022)»). La fuente CLAUSULAS "
+        "DE APREMIO se incluye sin importar el PENDIENTE POR PAGAR. Si no se encuentra ninguno, la celda "
+        "queda vacía"
     ),
 }
 

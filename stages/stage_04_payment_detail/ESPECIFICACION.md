@@ -298,12 +298,13 @@ Después de asignar VIGENCIA, la columna AD (CONTRATO_2) se escribe en cada fila
 
 ### Paso 16 – Fuentes de recursos de la Ejecución presupuestal (VAL-401, implementado)
 
-Solo si se cargó la Ejecución presupuestal. Su objetivo es identificar contratos con más de un registro pendiente por pagar y sus fuentes de recursos.
+Solo si se cargó la Ejecución presupuestal. Su objetivo es identificar contratos con más de una fuente de recursos.
 
-1. Por cada registro con CONTRATO numérico (columna O, el resultado de su fórmula), se buscan en la Ejecución presupuestal los registros con el mismo CONTRATO (columna E) y PENDIENTE POR PAGAR (columna AG) **mayor que 0**. Solo se compara el número de contrato: el año (AÑO CONTRATO y VIGENCIA) no se tiene en cuenta. El contrato se compara como número (303, «303» y 0303 son el mismo); un PENDIENTE POR PAGAR vacío, en 0, negativo o que no es un número no cuenta.
-2. Si se encuentra **más de un registro**, aunque sean de la misma fuente, la columna nueva **FUENTES_EJECUCION_PRESUPUESTAL**, a la derecha de RANGO, indica cuántos registros hay de cada fuente de recursos (FUENTE DE RECURSOS FIN_FOR_004, columna P), en el orden en que aparecen y separadas por coma: `PGN: 2`, `PGN: 2, FONDO PAZ (CONVENIO 736-2022): 1`.
-3. Si se encuentra uno o ninguno, o el registro no tiene CONTRATO numérico, la celda queda vacía; el log de ejecución solo indica cuántos.
-4. El log de ejecución lista con ✗ los contratos con la columna llena, para revisarlos.
+1. Por cada registro con CONTRATO numérico (columna O, el resultado de su fórmula) y VIGENCIA (columna P), se buscan en la Ejecución presupuestal los registros con el mismo CONTRATO (columna E) y AÑO CONTRATO (columna F) y PENDIENTE POR PAGAR (columna AG) **mayor que 0**. El contrato y el año se comparan como número (303, «303» y 0303 son el mismo); un PENDIENTE POR PAGAR vacío, en 0, negativo o que no es un número no cuenta.
+   **Caso especial:** los registros con la fuente **CLAUSULAS DE APREMIO** se incluyen sin importar su PENDIENTE POR PAGAR (aunque sea 0, negativo o esté vacío). La fuente se compara sin mayúsculas, tildes ni espacios sobrantes (`ALWAYS_INCLUDED_SOURCES` en `config.py`).
+2. Si se encuentra uno o varios, la columna nueva **FUENTES_EJECUCION_PRESUPUESTAL**, a la derecha de RANGO, toma los nombres distintos de sus fuentes de recursos (FUENTE DE RECURSOS FIN_FOR_004, columna P), sin repetir, en el orden en que aparecen y separados por coma, aunque se encuentre un solo registro: `PGN`, `PGN, FONDO PAZ (CONVENIO 736-2022)`. No se indica cuántos registros hay de cada fuente.
+3. Si no se encuentra ninguno, o el registro no tiene CONTRATO numérico o VIGENCIA, la celda queda vacía; el log de ejecución solo indica cuántos.
+4. El log de ejecución lista con ✗ los contratos con más de una fuente, para revisarlos.
 
 Si no se carga la Ejecución presupuestal, la columna no se agrega y el log lo indica.
 
@@ -320,7 +321,7 @@ La configuración de este formato está en `OUTPUT_LAYOUT` (`config.py`). El arc
 
 ## Tareas manuales
 
-- Revisar los contratos con más de un registro pendiente por pagar en la Ejecución presupuestal (columna FUENTES_EJECUCION_PRESUPUESTAL, listados en el log).
+- Revisar los contratos con más de una fuente de recursos en la Ejecución presupuestal (columna FUENTES_EJECUCION_PRESUPUESTAL, listados en el log).
 - Completar las columnas que la herramienta deja vacías e importar el archivo generado al Detalle de pago.
 - Completar el PERIODO_DE_COBRO de los registros en que queda vacío (CONCEPTO sin mes reconocible) y revisar los periodos que cruzan de un año a otro.
 - Ajustar el CONTRATO de los registros que siguen mostrando `#¡VALOR!` (CONCEPTO sin ninguno de los términos de la regla TRA-413).

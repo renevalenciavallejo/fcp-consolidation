@@ -2,9 +2,13 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
-## Sin publicar
+## 1.4.1 – 2026-11-27
 
-- Etapa 4: nuevo campo opcional «Ejecución presupuestal». Si se carga, se valida apenas se carga que tenga la estructura del archivo de referencia (las 33 columnas en orden, encabezados en la fila 1); si no la tiene, no se puede procesar. Al procesar, por cada registro con CONTRATO numérico se buscan en ella los registros del mismo CONTRATO (sin tener en cuenta el año) con PENDIENTE POR PAGAR mayor que 0; si hay más de uno, aunque sean de la misma fuente, la columna nueva FUENTES_EJECUCION_PRESUPUESTAL, a la derecha, indica cuántos hay de cada fuente de recursos (por ejemplo, «PGN: 2, FONDO PAZ (CONVENIO 736-2022): 1»; regla VAL-401). Con uno o ninguno, la celda queda vacía. El log lista esos contratos. Sin el archivo, la columna no se agrega.
+- Etapa 4: en la validación con la Ejecución presupuestal (regla VAL-401), la fuente CLAUSULAS DE APREMIO se incluye en FUENTES_EJECUCION_PRESUPUESTAL sin importar el valor de PENDIENTE POR PAGAR (aunque sea 0).
+
+## 1.4.0 – 2026-11-27
+
+- Etapa 4: nuevo campo opcional «Ejecución presupuestal». Si se carga, se valida apenas se carga que tenga la estructura del archivo de referencia (las 33 columnas en orden, encabezados en la fila 1); si no la tiene, no se puede procesar. Al procesar, por cada registro con CONTRATO numérico y VIGENCIA se buscan en ella los registros del mismo CONTRATO y AÑO CONTRATO con PENDIENTE POR PAGAR mayor que 0, y los nombres distintos de sus fuentes de recursos (FUENTE DE RECURSOS FIN_FOR_004), separados por coma, se escriben en la columna nueva FUENTES_EJECUCION_PRESUPUESTAL, a la derecha, aunque se encuentre un solo registro (por ejemplo, «PGN, FONDO PAZ (CONVENIO 736-2022)»; regla VAL-401). Si no se encuentra ninguno, la celda queda vacía. El log lista los contratos con más de una fuente. Sin el archivo, la columna no se agrega.
 
 ## 1.3.0 – 2026-11-20
 
