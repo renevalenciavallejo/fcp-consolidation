@@ -56,6 +56,16 @@ class StageResult:
 
 
 @dataclass
+class ExpectedFileMatch:
+    """Una fila de la tabla de control de una entrada con archivos esperados (expected_files)."""
+
+    expected: str     # Archivo esperado («2018»); vacío si el archivo no se reconoció
+    file_name: str    # Archivo cargado; vacío si falta
+    status: str       # Texto para el usuario: «Cargado», «Falta», …
+    ok: bool
+
+
+@dataclass
 class DateFileAnalysis:
     """Resultado de analizar el archivo de una fecha apenas se carga (analyze_date_file)."""
 
@@ -266,6 +276,57 @@ def file_name_warnings(spec: InputSpec, files: list[Any]) -> list[str]:
         for f in files
         if expected not in Path(file_name(f)).stem.casefold()
     ]
+
+
+def expected_file_matches(spec: InputSpec, files: list[Any]) -> list[ExpectedFileMatch]:
+    """Tabla de control de una entrada con archivos esperados: qué archivo cargado es cada uno.
+
+    Cada archivo se reconoce buscando en su nombre (sin la extensión y sin distinguir
+    mayúsculas) la expresión de cada archivo esperado. Se marca como problema el archivo
+    esperado que falta o que llegó repetido, y el archivo cargado que no se reconoce o que
+    coincide con más de uno. Así el usuario puede cargar todos los archivos en un solo campo
+    sin perder el control de cuál es cuál. Sin `expected_files` devuelve una lista vacía.
+    """
+    if not spec.expected_files:
+        return []
+    found: dict[str, list[str]] = {expected: [] for expected in spec.expected_files}
+    unknown: list[ExpectedFileMatch] = []
+    for name in [file_name(f) for f in files]:
+        stem = Path(name).stem
+        matches = [
+            expected for expected, pattern in spec.expected_files.items()
+            if re.search(pattern, stem, re.IGNORECASE)
+        ]
+        if len(matches) == 1:
+            found[matches[0]].append(name)
+        elif not matches:
+            unknown.append(ExpectedFileMatch("", name, "No se reconoce: revise el nombre del archivo", False))
+        else:
+            unknown.append(ExpectedFileMatch("", name, f"Coincide con varios: {', '.join(matches)}", False))
+    rows = []
+    for expected, names in found.items():
+        if not names:
+            rows.append(ExpectedFileMatch(expected, "", "Falta", False))
+        elif len(names) == 1:
+            rows.append(ExpectedFileMatch(expected, names[0], "Cargado", True))
+        else:
+            rows.extend(ExpectedFileMatch(expected, name, "Repetido: cargue uno solo", False) for name in names)
+    return rows + unknown
+
+
+def expected_file_problems(spec: InputSpec, files: list[Any]) -> list[str]:
+    """Problemas de la tabla de control (expected_file_matches), como mensajes para el usuario. Regla EST-007."""
+    problems = []
+    for row in expected_file_matches(spec, files):
+        if row.ok:
+            continue
+        if row.status == "Falta":
+            problems.append(f"[EST-007] {spec.label}: falta el archivo de {spec.expected_files_title.lower()} {row.expected}.")
+        elif row.expected:
+            problems.append(f"[EST-007] {spec.label}: hay más de un archivo de {spec.expected_files_title.lower()} {row.expected} («{row.file_name}»).")
+        else:
+            problems.append(f"[EST-007] {spec.label}: «{row.file_name}»: {row.status[0].lower()}{row.status[1:]}.")
+    return problems
 
 
 def output_formats(specs: list) -> dict[str, str]:
@@ -549,6 +610,9 @@ def check_inputs(specs: list, files: StageFiles) -> list[str]:
             problems.append(f"[EST-007] Falta cargar: {spec.label}.")
         if not spec.multiple and count > 1:
             problems.append(f"[EST-007] '{spec.label}' acepta un solo archivo y se cargaron {count}.")
+        # Sin archivos ya se avisó «Falta cargar»; no se repite por cada archivo esperado.
+        if spec.expected_files and count:
+            problems.extend(expected_file_problems(spec, files.get(spec.key) or []))
     return problems
 
 

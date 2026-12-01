@@ -201,6 +201,15 @@ def test_per_date_input_must_come_after_its_source():
         input_specs(SimpleNamespace(INPUTS=inputs))
 
 
+def test_expected_files_need_a_multiple_input_and_valid_patterns():
+    single = {"main": {"label": "Principal", "columns": None, "expected_files": {"2018": "2018"}}}
+    with pytest.raises(ValueError, match="multiple"):
+        input_specs(SimpleNamespace(INPUTS=single))
+    broken = {"main": {"label": "Principal", "columns": None, "multiple": True, "expected_files": {"2018": "(2018"}}}
+    with pytest.raises(ValueError, match="Expresión no válida"):
+        input_specs(SimpleNamespace(INPUTS=broken))
+
+
 def test_result_name_comes_from_the_main_input():
     # Con un solo reporte y un catálogo, la salida conserva el nombre del reporte.
     report = make_xlsx([HEADER, ["001", "05/03/2024", "1", "PGN"]], sheet="Ejecucion", name="ETY_sept.xlsx")

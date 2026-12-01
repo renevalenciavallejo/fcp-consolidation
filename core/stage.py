@@ -38,6 +38,12 @@ class InputSpec:
     # Lectura rápida (python-calamine) para archivos de apoyo muy grandes: solo valores, sin la
     # apariencia de la hoja, así que no sirve para la entrada que da forma al archivo de salida.
     fast_read: bool = False
+    # Archivos esperados en una entrada de varios archivos, cada uno reconocido por su nombre:
+    # {nombre que ve el usuario: expresión regular que se busca en el nombre del archivo}.
+    # Debe llegar exactamente un archivo de cada uno (ver core.runner.expected_file_matches).
+    expected_files: dict[str, str] | None = None
+    # Título de la columna con esos nombres en la tabla de control (por ejemplo «Periodo»).
+    expected_files_title: str = "Archivo esperado"
 
 
 def input_specs(stage: ModuleType) -> list[InputSpec]:
@@ -58,11 +64,20 @@ def input_specs(stage: ModuleType) -> list[InputSpec]:
             per_date=(per_date["input"], per_date["column"]) if per_date else None,
             name_contains=data.get("name_contains"),
             fast_read=data.get("fast_read", False),
+            expected_files=data.get("expected_files"),
+            expected_files_title=data.get("expected_files_title", "Archivo esperado"),
         )
         if per_date and per_date["input"] not in [s.key for s in specs]:
             raise ValueError(
                 f"La entrada '{key}' depende de '{per_date['input']}', que debe declararse antes en INPUTS."
             )
+        if spec.expected_files and not spec.multiple:
+            raise ValueError(f"La entrada '{key}' declara expected_files: debe aceptar varios archivos (multiple).")
+        for name, pattern in (spec.expected_files or {}).items():
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                raise ValueError(f"Expresión no válida para '{name}' en la entrada '{key}': {error}") from error
         for column, column_type in (spec.columns or {}).items():
             if column_type not in COLUMN_TYPES:
                 raise ValueError(

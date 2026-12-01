@@ -16,6 +16,7 @@ from core.parameters import save_parameters, saved_parameters
 from core.runner import (
     StageError,
     analyze_date_file,
+    expected_file_matches,
     file_name_warnings,
     load_date_sources,
     run_stage,
@@ -193,7 +194,9 @@ def validate_upload(spec, uploaded_files: list) -> StageError | None:
         try:
             # Un archivo grande (como el AP Voucher) tarda en leerse: el mensaje evita que la
             # pantalla parezca congelada. Aparece debajo del cargador.
-            with st.spinner(f"Validando la estructura de {names}… Si el archivo es grande, puede tardar unos segundos."):
+            # Sin estructura especificada solo se verifica que el archivo abra: el mensaje lo dice así.
+            doing = "Validando la estructura de" if spec.columns is not None else "Verificando que abran"
+            with st.spinner(f"{doing} {names}… Si el archivo es grande, puede tardar unos segundos."):
                 validate_input(stage, spec.key, uploaded_files, audit)
             cache[cache_key] = (None, audit.step_lines())
         except StageError as error:
@@ -217,6 +220,31 @@ def show_validation_error(error: StageError | None) -> bool:
     problems = "\n".join(f"- {p}" for p in error.problems)
     st.error(f"{error.message}\n\n{problems}\n\nCorrija el archivo y vuelva a cargarlo.")
     return False
+
+
+def show_expected_files(spec, uploaded_files: list) -> bool:
+    """Tabla de control de una entrada con archivos esperados: qué archivo cargado es cada uno.
+
+    Se muestra desde el principio, para que el usuario vea qué archivos debe cargar. Devuelve
+    False si hay un archivo que no se reconoce o repetido (Procesar se deshabilita); los que
+    faltan ya deshabilitan Procesar como cualquier entrada obligatoria incompleta.
+    """
+    matches = expected_file_matches(spec, uploaded_files)
+    table = pd.DataFrame(
+        {
+            spec.expected_files_title: [m.expected or "—" for m in matches],
+            "Archivo cargado": [m.file_name or "—" for m in matches],
+            "Estado": [("✓ " if m.ok else "✗ ") + m.status for m in matches],
+        }
+    )
+    st.dataframe(table, hide_index=True, width="stretch")
+    loaded = sum(m.ok for m in matches)
+    wrong = [m for m in matches if not m.ok and m.file_name]
+    if wrong:
+        st.error("Hay archivos que no se reconocen o que están repetidos. Quítelos o corrija su nombre y vuelva a cargarlos.")
+    elif uploaded_files and loaded < len(spec.expected_files):
+        st.info(f"Cargados {loaded} de {len(spec.expected_files)} archivos.")
+    return not wrong
 
 
 def show_step_log(placeholder, lines: list[str]) -> None:
@@ -413,13 +441,21 @@ for spec in input_specs(stage):
         key=f"upload_{stage_index}_{spec.key}_{st.session_state.uploader_version}",
     )
     # Los textos del cargador de Streamlit están en plural y no se pueden cambiar; esto los aclara.
-    st.caption("Puede cargar varios archivos .xlsx." if spec.multiple else "Cargue un solo archivo .xlsx.")
+    if spec.expected_files:
+        st.caption(
+            f"Cargue aquí los {len(spec.expected_files)} archivos .xlsx, todos a la vez o uno por uno. "
+            "Cada uno se reconoce por su nombre."
+        )
+    else:
+        st.caption("Puede cargar varios archivos .xlsx." if spec.multiple else "Cargue un solo archivo .xlsx.")
     if spec.multiple:
         files[spec.key] = list(uploaded or [])
     else:
         files[spec.key] = [uploaded] if uploaded is not None else []
     for warning in file_name_warnings(spec, files[spec.key]):
         st.warning(warning, icon=":material/warning:")
+    if spec.expected_files and not show_expected_files(spec, files[spec.key]):
+        invalid_inputs.append(spec.key)
     if spec.key not in date_sources and files[spec.key]:
         if not show_validation_error(validate_upload(spec, files[spec.key])):
             invalid_inputs.append(spec.key)
