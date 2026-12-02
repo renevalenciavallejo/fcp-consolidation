@@ -32,9 +32,9 @@ def ap_row(voucher, closing="Abierto", action="Programación Pago"):
     return ["FCP", voucher, "PERSONA", closing, "PERSONA", action]
 
 
-def ap_voucher(rows=(ap_row("00153417"),), name="AP_Voucher.xlsx"):
-    """Archivo AP Voucher: 19 filas de título y los encabezados en la fila 20."""
-    return make_xlsx([AP_HEADER, *[list(r) for r in rows]], header_row=20, name=name)
+def ap_voucher(rows=(ap_row("00153417"),), name="AP_Voucher.xlsx", header_row=20):
+    """Archivo AP Voucher: por defecto, 19 filas de título y los encabezados en la fila 20."""
+    return make_xlsx([AP_HEADER, *[list(r) for r in rows]], header_row=header_row, name=name)
 
 
 # Comprobantes del archivo procesado en la Etapa 2 (filas 2 y 3).
@@ -116,11 +116,24 @@ def test_applied_rules():
     ]
 
 
-def test_ap_voucher_needs_its_columns_in_row_20():
+def test_ap_voucher_needs_all_its_columns_in_one_row():
     wrong = make_xlsx([["Comprobante", "Estado Cierre"], ["00000101", "Cerrado"]], header_row=20)
     with pytest.raises(StageError) as error:
         run(stage_2_output(), voucher=[wrong])
-    assert any("EST-003" in p and "Acción" in p for p in error.value.problems)
+    assert any("EST-003" in p and "Acción" in p and "primeras 30 filas" in p for p in error.value.problems)
+
+
+@pytest.mark.parametrize("header_row", [1, 8, 20])
+def test_ap_voucher_headers_can_be_in_any_of_the_first_rows(header_row):
+    voucher = ap_voucher([ap_row("00000101", "Cerrado")], header_row=header_row)
+    audit = AuditLog(stage_rules(stage_03_ap_voucher_validation))
+    data = validate_input(stage_03_ap_voucher_validation, "ap_voucher", [voucher], audit)
+    assert list(data["_source_row"]) == [header_row + 1]
+    assert f"encabezados en la fila {header_row}, 1 registro" in "\n".join(audit.step_lines())
+    voucher.seek(0)
+    result = run(stage_2_output(), voucher=[voucher])
+    assert [f.rule for f in result.audit.findings] == ["VAL-301"]
+    assert len([a for a in result.audit.removals if a.rule == "LIM-003"]) == header_row - 1
 
 
 def test_no_closed_or_cancelled_vouchers():

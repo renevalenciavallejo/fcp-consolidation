@@ -4,6 +4,9 @@ Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
 ## Sin publicar
 
+- Etapa 3: los encabezados del AP Voucher ya no tienen que estar en la fila 20. La herramienta los busca en las primeras 30 filas y toma la primera que tiene Comprobante, Estado Cierre y Acción (el reporte los trae en la fila 1, 8 o 20, según cómo se exporte). Las filas anteriores se tratan como título, y el log de carga indica en qué fila se encontraron.
+- Núcleo: una entrada puede declarar `header_row: "auto"` para que se busque su fila de encabezados.
+
 - Etapa 4: si CONCEPTO contiene DESPLAZAMIENTO, CONTRATO es siempre GV, aunque CONCEPTO traiga un número de contrato (regla TRA-416). Antes solo se asignaba GV cuando la fórmula de CONTRATO daba #¡VALOR!. En esos registros VIGENCIA queda vacía y no se buscan fuentes en la Ejecución presupuestal. El cambio de cada registro queda en Acciones.
 
 ## 1.4.1 – 2026-11-27
