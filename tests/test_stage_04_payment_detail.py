@@ -29,6 +29,7 @@ from stages.stage_04_payment_detail.process import (
     add_prefix,
     as_number,
     assign_contract_by_concept,
+    assign_forced_contract,
     assign_from_subtrust,
     assign_generation_year,
     assign_billing_period,
@@ -127,7 +128,7 @@ def test_applied_rules():
     assert codes == [
         "EST-007", "EST-001", "EST-003", "EST-004", "EST-005", "EST-006", "EST-008", "TRA-401", "TRA-402", "TRA-405", "TRA-411",
         "TRA-415", "TRA-412", "TRA-414",
-        "TRA-407", "TRA-408", "TRA-406", "TRA-403", "TRA-404", "TRA-413", "TRA-409", "TRA-410", "VAL-401",
+        "TRA-407", "TRA-408", "TRA-406", "TRA-403", "TRA-404", "TRA-416", "TRA-413", "TRA-409", "TRA-410", "VAL-401",
     ]
 
 
@@ -391,7 +392,7 @@ def test_validity_is_taken_only_when_the_contract_is_a_number():
 @pytest.mark.parametrize(
     ("concept", "expected"),
     [
-        ("656-1_DESPLAZAMIENTO_OCTUBRE", "GV"),
+        ("656-1_DESPLAZAMIENTO_OCTUBRE", None),           # Es de la regla TRA-416
         ("656-1_Renta_Básica_OCT", "RB"),                 # Sin mayúsculas ni tildes
         ("656-1_PAGO RENTA BASICA OCT", "RB"),           # Con espacio
         ("656-1_RENTA-BASICA", None),                    # «-» no es «_»: no coincide
@@ -418,7 +419,7 @@ def test_contract_error_is_replaced_by_the_concept_term():
     formula = ExcelFormula("=1", None)
     concepts = [
         "DS_656-1_303_CONTRATO_303-2026_HONORARIOS",   # La fórmula da 303: no se toca
-        "656-1_DESPLAZAMIENTO_OCTUBRE",                # #¡VALOR! -> GV
+        "656-1_RENTA_BASICA_OCTUBRE",                  # #¡VALOR! -> RB
         "656-1_REINTEGRO",                             # #¡VALOR! sin término: queda la fórmula
         "656-1_POLIZAS_CONTRATO",                      # #¡VALOR! (sin «_» después) -> POLIZA
     ]
@@ -427,12 +428,38 @@ def test_contract_error_is_replaced_by_the_concept_term():
         dtype=object,
     )
     assign_contract_by_concept(detail, audit)
-    assert list(detail["CONTRATO"]) == [formula, "GV", formula, "POLIZA"]
+    assert list(detail["CONTRATO"]) == [formula, "RB", formula, "POLIZA"]
     lines = "\n".join(audit.step_lines())
     assert "CONTRATO da #¡VALOR! en 3 de 4 registros; asignado según CONCEPTO en 2" in lines
     assert "✗ [TRA-413] 1 registros siguen con #¡VALOR!" in lines
     changes = [(c.source_row, c.old_value, c.new_value) for c in audit.changes]
-    assert changes == [(3, "#¡VALOR!", "GV"), (5, "#¡VALOR!", "POLIZA")]
+    assert changes == [(3, "#¡VALOR!", "RB"), (5, "#¡VALOR!", "POLIZA")]
+
+
+def test_displacement_is_always_gv_with_empty_validity():
+    audit = AuditLog(stage_rules(stage_04_payment_detail))
+    audit.step("Asignando CONTRATO a los registros con DESPLAZAMIENTO")
+    formula = ExcelFormula("=1", None)
+    concepts = [
+        "656-1_DESPLAZAMIENTO_OCTUBRE",                         # #¡VALOR! -> GV
+        "DS_1_303_CONTRATO_303-2026_Desplazamiento_OCT",        # Con contrato: también GV
+        "DS_1_303_CONTRATO_303-2026_HONORARIOS",                # Sin el término: no se toca
+    ]
+    detail = pd.DataFrame(
+        {"_source_file": "ETY.xlsx", "_source_row": [2, 3, 4], "CONCEPTO": concepts,
+         "CONTRATO": formula, "VIGENCIA": None},
+        dtype=object,
+    )
+    assign_forced_contract(detail, audit)
+    assert list(detail["CONTRATO"]) == ["GV", "GV", formula]
+    changes = [(c.source_row, c.old_value, c.new_value, c.rule) for c in audit.changes]
+    assert changes == [(2, "#¡VALOR!", "GV", "TRA-416"), (3, "303", "GV", "TRA-416")]
+    assert "CONTRATO asignado según CONCEPTO en 2 de 3 registros (1 en los que" in "\n".join(audit.step_lines())
+    # TRA-413 no vuelve a tocar los registros con GV, y VIGENCIA queda vacía en ellos
+    assign_contract_by_concept(detail, audit)
+    assert list(detail["CONTRATO"]) == ["GV", "GV", formula]
+    assign_validity(detail, audit)
+    assert list(detail["VIGENCIA"]) == [None, None, 2026]
 
 
 def test_validity_is_empty_without_contract_in_the_concept():
@@ -707,11 +734,12 @@ def test_budget_sources_are_distinct_pending_sources_of_the_contract_and_year():
             "DS_1_77_CONTRATO_77-2026_PAGO",           # Solo con pendiente 0 o negativo: no se encuentra
             "DS_1_303_CONTRATO_303-2024_PAGO",         # Mismo contrato, otro año: no se encuentra
             "656-1_DESPLAZAMIENTO_OCT",                # Sin contrato numérico
+            "DS_1_303_CONTRATO_303-2026_DESPLAZAMIENTO",  # CONTRATO GV (TRA-416): sin contrato numérico
         ],
         "CONTRATO": None,
-        "VIGENCIA": [2026, 2025, 2026, 2024, None],
+        "VIGENCIA": [2026, 2025, 2026, 2024, None, 2026],
     }, dtype=object)
-    detail["_source_file"], detail["_source_row"] = "ety.xlsx", [2, 3, 4, 5, 6]
+    detail["_source_file"], detail["_source_row"] = "ety.xlsx", [2, 3, 4, 5, 6, 7]
     budget = pd.DataFrame([
         budget_row(303.0, 2026.0, "PGN", 100.0),
         budget_row(303.0, 2026.0, "FONDO PAZ (CONVENIO 736-2022)", 5.0),
@@ -724,12 +752,12 @@ def test_budget_sources_are_distinct_pending_sources_of_the_contract_and_year():
     ], dtype=object)
     detail = add_budget_sources(detail, budget, audit)
     assert list(detail["FUENTES_EJECUCION_PRESUPUESTAL"]) == [
-        "PGN, FONDO PAZ (CONVENIO 736-2022)", "PGN", None, None, None,
+        "PGN, FONDO PAZ (CONVENIO 736-2022)", "PGN", None, None, None, None,
     ]
     audit.finish_step()
     lines = "\n".join(audit.step_lines())
-    assert "asignada en 2 de 5 registros; vacía en 2 cuyo contrato no tiene registros" in lines
-    assert "y en 1 sin CONTRATO numérico o sin VIGENCIA" in lines
+    assert "asignada en 2 de 6 registros; vacía en 2 cuyo contrato no tiene registros" in lines
+    assert "y en 2 sin CONTRATO numérico o sin VIGENCIA" in lines
     assert "1 registros con más de una fuente de recursos" in lines and "(1 contratos: 303-2026)" in lines
 
 

@@ -256,13 +256,19 @@ La columna K (Diferencia) del ETY corresponde a K (VALIDACION). En el ETY, Difer
 
 Una vez copiado CONCEPTO, la columna O (CONTRATO) se escribe en cada fila con la misma fórmula del Detalle de pago (`DetallePagoEjemploFormato.xlsx`), sobre CONCEPTO de la misma fila. Toma el número que sigue a «CONTRATO» (`..._CONTRATO_303-2026_...` → `303`). El resultado aparece al abrir el archivo en Excel. Si CONCEPTO no contiene «CONTRATO», Excel muestra `#¡VALOR!`, igual que en el Detalle de pago.
 
+### Paso 12.1 – CONTRATO GV para los desplazamientos (TRA-416, implementado)
+
+Si CONCEPTO contiene **DESPLAZAMIENTO** (sin distinguir mayúsculas ni tildes), CONTRATO toma el valor **GV** en lugar de la fórmula, **siempre**, aunque CONCEPTO traiga un número de contrato (`DS_1_303_CONTRATO_303-2026_DESPLAZAMIENTO` → GV, no 303). Lo pidieron los usuarios del proceso. El término y su valor están en `FORCED_CONTRACT_BY_CONCEPT` de `config.py`.
+
+- Como GV no es un número, VIGENCIA (paso 14) queda vacía, CONTRATO_2 muestra `GV-` y no se buscan fuentes en la Ejecución presupuestal (paso 16).
+- Cada CONTRATO asignado queda en Acciones como valor modificado, con lo que habría mostrado la fórmula como valor anterior (`#¡VALOR!` o el número de contrato). El log de ejecución indica cuántos registros se asignaron y en cuántos la fórmula sí encontraba un contrato.
+
 ### Paso 13 – CONTRATO según CONCEPTO cuando la fórmula da #¡VALOR! (TRA-413, implementado)
 
 En los registros donde la fórmula de CONTRATO da `#¡VALOR!`, se busca en CONCEPTO cada uno de estos términos (`CONTRACT_BY_CONCEPT` en `config.py`). Si CONCEPTO contiene uno, el CONTRATO toma su valor en lugar de la fórmula:
 
 | CONTRATO | Términos en CONCEPTO |
 | --- | --- |
-| GV | DESPLAZAMIENTO |
 | CP | COMPRA_PREDIO, COMPRA DEL PREDIO |
 | PROVEEDORES | PROY_PROD, SUSTITUCION_ALISTAMIENTO |
 | PP | SEMBRANDO_VIDA |
@@ -281,7 +287,8 @@ En los registros donde la fórmula de CONTRATO da `#¡VALOR!`, se busca en CONCE
 - Si CONCEPTO contiene varios términos, gana el más largo, es decir, el más específico: `ADR_PROY_PROD_PIDAR` → PIDAR, aunque también contenga `PROY_PROD`. Con el mismo largo, gana el primero de la tabla.
 - Si no contiene ninguno, la celda conserva la fórmula y Excel sigue mostrando `#¡VALOR!`, para que el usuario lo ajuste manualmente. El log de ejecución indica con ✗ cuántos registros quedaron así.
 - Cada CONTRATO asignado queda en Acciones como valor modificado (`#¡VALOR!` → valor).
-- Como el valor asignado no es un número, VIGENCIA (paso 13) queda vacía en esos registros y CONTRATO_2 muestra el valor seguido del guion (por ejemplo `GV-`).
+- No se aplica a los registros con DESPLAZAMIENTO, que ya tienen GV (paso 12.1).
+- Como el valor asignado no es un número, VIGENCIA (paso 14) queda vacía en esos registros y CONTRATO_2 muestra el valor seguido del guion (por ejemplo `RB-`).
 
 ### Paso 14 – VIGENCIA (TRA-409, implementado)
 

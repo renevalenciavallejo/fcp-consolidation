@@ -2,6 +2,10 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
+## Sin publicar
+
+- Etapa 4: si CONCEPTO contiene DESPLAZAMIENTO, CONTRATO es siempre GV, aunque CONCEPTO traiga un número de contrato (regla TRA-416). Antes solo se asignaba GV cuando la fórmula de CONTRATO daba #¡VALOR!. En esos registros VIGENCIA queda vacía y no se buscan fuentes en la Ejecución presupuestal. El cambio de cada registro queda en Acciones.
+
 ## 1.4.1 – 2026-11-27
 
 - Etapa 4: en la validación con la Ejecución presupuestal (regla VAL-401), la fuente CLAUSULAS DE APREMIO se incluye en FUENTES_EJECUCION_PRESUPUESTAL sin importar el valor de PENDIENTE POR PAGAR (aunque sea 0).
