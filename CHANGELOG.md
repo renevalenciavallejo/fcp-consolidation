@@ -2,7 +2,7 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
-## Sin publicar
+## 1.5.0 – 2026-12-02
 
 - Etapa 3: los encabezados del AP Voucher ya no tienen que estar en la fila 20. La herramienta los busca en las primeras 30 filas y toma la primera que tiene Comprobante, Estado Cierre y Acción (el reporte los trae en la fila 1, 8 o 20, según cómo se exporte). Las filas anteriores se tratan como título, y el log de carga indica en qué fila se encontraron.
 - Núcleo: una entrada puede declarar `header_row: "auto"` para que se busque su fila de encabezados.
