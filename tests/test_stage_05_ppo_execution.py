@@ -25,6 +25,10 @@ def global_files(names: list[str] = GLOBAL_NAMES) -> list:
     ]
 
 
+def all_files(global_names: list[str] = GLOBAL_NAMES) -> dict:
+    return {"ppo_global": global_files(global_names)}
+
+
 def matches(names: list[str]) -> list[tuple[str, str, bool]]:
     spec = input_specs(stage_05_ppo_execution)[0]
     return [(m.expected, m.file_name, m.ok) for m in expected_file_matches(spec, global_files(names))]
@@ -34,8 +38,12 @@ def test_stage_is_registered_after_stage_4():
     assert STAGES[3:5] == [stage_04_payment_detail, stage_05_ppo_execution]
 
 
-def test_global_files_go_in_one_field():
-    spec = input_specs(stage_05_ppo_execution)[0]
+def test_global_files_are_the_only_input():
+    # Los archivos de las subcuentas del mes anterior no se cargan: todo lo que aportaban
+    # (pestañas, nombres, encabezados) se declara en la configuración.
+    specs = input_specs(stage_05_ppo_execution)
+    assert [s.key for s in specs] == ["ppo_global"]
+    spec = specs[0]
     assert spec.key == "ppo_global" and spec.multiple and spec.required
     assert list(spec.expected_files) == ["2018", "2019", "2020", "2021", "2022-2030"]
 
@@ -65,7 +73,7 @@ def test_missing_repeated_and_unknown_files_are_marked():
 
 
 def test_processes_the_five_files():
-    result = run_stage(stage_05_ppo_execution, {"ppo_global": global_files()})
+    result = run_stage(stage_05_ppo_execution, all_files())
     # Con varios archivos en la entrada principal no hay un único nombre original.
     assert result.output_file_name == "ppo_execution_E05_procesado.xlsx"
     assert result.output_bytes and result.log_bytes
@@ -73,5 +81,6 @@ def test_processes_the_five_files():
 
 def test_stops_if_a_period_is_missing():
     with pytest.raises(StageError) as error:
-        run_stage(stage_05_ppo_execution, {"ppo_global": global_files(GLOBAL_NAMES[:4])})
+        run_stage(stage_05_ppo_execution, all_files(GLOBAL_NAMES[:4]))
     assert any("falta el archivo de periodo 2022-2030" in p for p in error.value.problems)
+

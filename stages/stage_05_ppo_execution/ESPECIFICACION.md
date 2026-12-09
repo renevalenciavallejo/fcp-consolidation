@@ -2,7 +2,7 @@
 
 Objetivo: generar los archivos con la información de la ejecución de los PPO.
 
-**Estado actual:** se cargan en un solo campo los 5 archivos de la ejecución global y se reconoce el periodo de cada uno por su nombre. Solo se verifica que cada archivo abra como `.xlsx`. La etapa todavía no tiene reglas y no genera datos.
+**Estado actual:** se cargan en un campo los 5 archivos de la ejecución global, reconociendo el periodo de cada uno por su nombre. Es la única entrada: los archivos de las subcuentas del mes anterior no se cargan, porque todo lo que aportaban (pestañas, nombres y encabezados) se declarará en la configuración (ver el análisis). Solo se verifica que cada archivo abra como `.xlsx`. La etapa todavía no tiene reglas y no genera datos.
 
 ## Archivos de entrada
 
@@ -28,6 +28,10 @@ Cinco archivos con la información global de la ejecución, uno por año y uno p
 Debajo del campo, una tabla de control muestra, por periodo, el archivo cargado y su estado. Si un archivo no se reconoce, coincide con más de un periodo o hay dos archivos del mismo periodo, Procesar se deshabilita hasta corregirlo; si falta un periodo, no se puede procesar (EST-007).
 
 Por especificar: nombres de las pestañas (o cómo reconocer las subcuentas), fila de encabezados y columnas obligatorias de cada pestaña, y si la estructura es la misma en todos los periodos.
+
+## Análisis del ejemplo (borrador, por confirmar)
+
+El análisis de cómo se generan los archivos de las subcuentas a partir de los globales (ejemplo completo de octubre de 2026: 5 globales y 25 subcuentas) está en [ANALISIS_GENERACION_SUBCUENTAS.md](ANALISIS_GENERACION_SUBCUENTAS.md): emparejamiento de cada pestaña con su pestaña global, reglas propuestas (R1 a R9), causas del tamaño de los archivos, preguntas para el usuario de negocio e impacto en la herramienta. Las reglas se pasan a esta especificación a medida que se confirmen.
 
 ## Reglas aplicadas
 

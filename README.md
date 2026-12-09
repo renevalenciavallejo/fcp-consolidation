@@ -79,7 +79,7 @@ Se carga el reporte procesado en la Etapa 3. Al presionar Procesar, la herramien
 
 ### Etapa 5 – Ejecución de los PPO
 
-En construcción. Generará los archivos con la información de la ejecución de los PPO. En el campo «Ejecución global de los PPO» se cargan, todos a la vez o uno por uno, los 5 archivos de la ejecución global: 2018, 2019, 2020, 2021 y 2022-2030. La herramienta reconoce cada uno por su nombre, que debe contener «POA» o «PPO» seguido del periodo (por ejemplo, «Ejecución POA 2018 - NOVIEMBRE-30-26.xlsx» o «Ejecución PPO 2022 - 2030 - NOVIEMBRE-30-26.xlsx»). Debajo del campo, una tabla muestra qué archivo corresponde a cada periodo y cuáles faltan. Si un archivo no se reconoce o hay dos del mismo periodo, la tabla lo indica: quítelo o corrija su nombre. Procesar se habilita cuando están los 5. Por ahora solo se verifica que abran; las reglas se agregarán cuando se especifiquen.
+En construcción. Generará los archivos con la información de la ejecución de los PPO. En el campo «Ejecución global de los PPO» se cargan, todos a la vez o uno por uno, los 5 archivos de la ejecución global: 2018, 2019, 2020, 2021 y 2022-2030. La herramienta reconoce cada uno por su nombre, que debe contener «POA» o «PPO» seguido del periodo (por ejemplo, «Ejecución POA 2018 - NOVIEMBRE-30-26.xlsx» o «Ejecución PPO 2022 - 2030 - NOVIEMBRE-30-26.xlsx»). Debajo del campo, una tabla muestra qué archivo corresponde a cada periodo y cuáles faltan. Si un archivo no se reconoce o hay dos del mismo periodo, la tabla lo indica: quítelo o corrija su nombre. Procesar se habilita cuando están los 5 archivos globales. Por ahora solo se verifica que abran; las reglas se agregarán cuando se especifiquen.
 
 ---
 
