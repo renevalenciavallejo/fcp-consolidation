@@ -2,6 +2,11 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
+## 1.5.0 – 2026-12-09
+
+- Etapa 5 (Ejecución de los PPO): genera los 25 archivos de las subcuentas a partir de los 5 archivos de la ejecución global y los entrega juntos en un ZIP. Cada pestaña de periodo es la copia (valores y formato) de la pestaña de la subcuenta en el global, sin las sumas sueltas a la derecha de la tabla, con los centavos negativos en 0, la fecha de reporte igual a la fecha de corte y el nombre escrito en el nuevo campo «Elaboró». Las pestañas sin fuente se crean vacías con sus encabezados. Los archivos se nombran «POA-PPO <subcuenta> <dd-mm-aa>» o «PPO <subcuenta> <dd-mm-aa>».
+- Núcleo: una entrada puede leerse como libro completo (`workbook`), para etapas que copian pestañas; al abrirlo se descartan las tablas dinámicas, que hacían la lectura muy lenta. Una etapa puede generar varios archivos, que se descargan en un ZIP.
+
 ## 1.4.1 – 2026-11-27
 
 - Etapa 4: en la validación con la Ejecución presupuestal (regla VAL-401), la fuente CLAUSULAS DE APREMIO se incluye en FUENTES_EJECUCION_PRESUPUESTAL sin importar el valor de PENDIENTE POR PAGAR (aunque sea 0).

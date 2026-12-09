@@ -27,6 +27,7 @@ from core.stage import applied_rules, date_label, input_specs, parameter_specs, 
 from stages import STAGES
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+ZIP_MIME = "application/zip"
 
 st.set_page_config(page_title=APP_NAME, layout="wide")
 
@@ -565,11 +566,13 @@ elif st.session_state.result_files != current_files:
 def show_results(result, buttons_row) -> None:
     """Muestra los botones de descarga junto a Procesar y, en la sección de abajo, el log de
     ejecución y la tabla de acciones."""
+    # Una etapa que genera varios archivos los entrega juntos en un ZIP (Etapa 5).
+    many = result.output_file_name.endswith(".zip")
     buttons_row.download_button(
-        "Descargar archivo procesado",
+        "Descargar archivos procesados (ZIP)" if many else "Descargar archivo procesado",
         data=result.output_bytes,
         file_name=result.output_file_name,
-        mime=XLSX_MIME,
+        mime=ZIP_MIME if many else XLSX_MIME,
         icon=":material/download:",
         key="download_output",
     )

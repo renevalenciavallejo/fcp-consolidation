@@ -44,6 +44,9 @@ class InputSpec:
     expected_files: dict[str, str] | None = None
     # Título de la columna con esos nombres en la tabla de control (por ejemplo «Periodo»).
     expected_files_title: str = "Archivo esperado"
+    # La etapa recibe los libros completos (todas las pestañas, con valores y formato) en lugar
+    # de una tabla, para copiar pestañas tal como están (Etapa 5). Ver core.reader.WorkbookFile.
+    workbook: bool = False
 
 
 def input_specs(stage: ModuleType) -> list[InputSpec]:
@@ -66,11 +69,14 @@ def input_specs(stage: ModuleType) -> list[InputSpec]:
             fast_read=data.get("fast_read", False),
             expected_files=data.get("expected_files"),
             expected_files_title=data.get("expected_files_title", "Archivo esperado"),
+            workbook=data.get("workbook", False),
         )
         if per_date and per_date["input"] not in [s.key for s in specs]:
             raise ValueError(
                 f"La entrada '{key}' depende de '{per_date['input']}', que debe declararse antes en INPUTS."
             )
+        if spec.workbook and spec.columns is not None:
+            raise ValueError(f"La entrada '{key}' declara workbook: no puede declarar columnas (columns: None).")
         if spec.expected_files and not spec.multiple:
             raise ValueError(f"La entrada '{key}' declara expected_files: debe aceptar varios archivos (multiple).")
         for name, pattern in (spec.expected_files or {}).items():

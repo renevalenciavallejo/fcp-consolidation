@@ -1,16 +1,231 @@
-"""Lógica de la Etapa 5 - Ejecución de los PPO.
+"""Reglas de la Etapa 5 - Ejecución de los PPO.
 
-Etapa vacía: todavía no tiene reglas. Se agregarán aquí, una función por regla y en
-el orden de ESPECIFICACION.md, a medida que se especifiquen.
+Genera un archivo por subcuenta a partir de los 5 archivos globales: cada pestaña de periodo
+es la copia de la pestaña de la subcuenta en el archivo global del periodo, y las pestañas que
+todavía no tienen fuente se crean vacías (ver ANALISIS_GENERACION_SUBCUENTAS.md).
 """
 
-import pandas as pd
+import re
+from datetime import date
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.worksheet.worksheet import Worksheet
 
 from core.audit import AuditLog
+from core.reader import WorkbookFile
+from core.runner import StageError
+from core.settings import MONTH_NAMES
+from core.writer import copy_sheet, header_sheet
+from stages.stage_05_ppo_execution import config
+
+# Texto de las pestañas creadas vacías en el log; RESULT_NOTICE lo lee para avisar al usuario.
+EMPTY_SHEET_TEXT = "Pestaña «{title}» creada vacía en «{file}»: {reason}"
+EMPTY_SHEET_PATTERN = re.compile(r"Pestaña «(.+?)» creada vacía en «(.+?)»")
 
 
-def process(inputs: dict[str, pd.DataFrame], audit: AuditLog) -> pd.DataFrame:
-    audit.step("Procesando la etapa")
-    audit.note("La etapa todavía no tiene reglas: se agregarán cuando se especifiquen")
-    # Sin reglas no hay datos que generar; el archivo de salida queda vacío por ahora.
-    return inputs["ppo_global"]
+def process(inputs: dict, audit: AuditLog, parameters: dict[str, str]) -> dict[str, Workbook]:
+    """Devuelve los archivos de las subcuentas: {nombre del archivo: libro}."""
+    global_files: dict[str, WorkbookFile] = inputs["ppo_global"]
+
+    audit.step("Leyendo la fecha de corte en el nombre de los archivos globales")
+    cut_off = cut_off_date(global_files, audit)
+
+    outputs = {}
+    for subaccount, settings in config.SUBACCOUNTS.items():
+        name = f"{settings['prefix']} {subaccount} {cut_off.strftime(config.FILE_DATE_FORMAT)}.xlsx"
+        audit.step(f"Generando «{name}»")
+        workbook = Workbook()
+        workbook.remove(workbook.active)  # Se quita la hoja vacía con que nace el libro
+        for title, period, source in settings["sheets"]:
+            if period is None:
+                empty_sheet(workbook, title, source, name, audit)
+            else:
+                period_sheet(workbook, title, global_files[period], period, source, name, cut_off, parameters["prepared_by"], audit)
+        outputs[name] = workbook
+    audit.transformation("TRA-505", f"{len(outputs)} archivos de subcuentas, entregados juntos en un ZIP")
+    return outputs
+
+
+def cut_off_date(global_files: dict[str, WorkbookFile], audit: AuditLog) -> date:
+    """Fecha de corte de los archivos globales, leída de su nombre («… - OCTUBRE-31-26»).
+
+    Los 5 archivos deben tener la misma; si no, se detiene, porque los archivos de las
+    subcuentas mezclarían cortes distintos.
+    """
+    found = {}
+    for period, file in global_files.items():
+        found[file.file_name] = date_in_name(Path(file.file_name).stem)
+    problems = [
+        f"«{name}»: no se encontró la fecha de corte en el nombre (por ejemplo «OCTUBRE-31-26»)."
+        for name, day in found.items() if day is None
+    ]
+    days = {day for day in found.values() if day is not None}
+    if not problems and len(days) > 1:
+        detail = ", ".join(f"«{name}»: {day:%d/%m/%Y}" for name, day in found.items())
+        problems.append(f"Los archivos globales tienen fechas de corte distintas ({detail}).")
+    if problems:
+        for problem in problems:
+            audit.note(problem, ok=False)
+        raise StageError("No se pudo establecer la fecha de corte.", problems, audit.step_lines())
+    day = days.pop()
+    audit.note(f"Fecha de corte: {day:%d/%m/%Y}")
+    return day
+
+
+def date_in_name(text: str) -> date | None:
+    """Fecha de la forma «OCTUBRE-31-26» (mes en letras, día y año) dentro de un texto."""
+    for match in re.finditer(config.CUT_OFF_DATE_PATTERN, text):
+        month, day, year = match.groups()
+        if month.lower() not in MONTH_NAMES:
+            continue
+        year = int(year) + 2000 if len(year) == 2 else int(year)
+        try:
+            return date(year, MONTH_NAMES.index(month.lower()) + 1, int(day))
+        except ValueError:
+            continue
+    return None
+
+
+def find_sheet(workbook: Workbook, name: str) -> Worksheet | None:
+    """Pestaña del libro con ese nombre, sin distinguir mayúsculas ni espacios al inicio o al final
+    (en el global 2018 la pestaña es «SUSTITUCION » con un espacio)."""
+    wanted = name.strip().casefold()
+    return next((sheet for sheet in workbook.worksheets if sheet.title.strip().casefold() == wanted), None)
+
+
+def period_sheet(
+    workbook: Workbook, title: str, source_file: WorkbookFile, period: str, source_name: str,
+    file_name: str, cut_off: date, prepared_by: str, audit: AuditLog,
+) -> None:
+    """Pestaña de periodo: copia de la pestaña de la subcuenta en el archivo global. Reglas
+    TRA-501, LIM-501, LIM-502, TRA-502 y TRA-503. Si la pestaña global no existe, se crea vacía
+    (TRA-504) para recordar que hay que conseguir su fuente."""
+    source = find_sheet(source_file.workbook, source_name)
+    if source is None:
+        reason = f"el archivo global {period} no tiene la pestaña «{source_name}»; consiga su fuente"
+        workbook.create_sheet(title)
+        audit.transformation("TRA-504", EMPTY_SHEET_TEXT.format(title=title, file=file_name, reason=reason))
+        audit.note(f"{title}: creada vacía, {reason}", ok=False)
+        return
+
+    last_row, last_column = used_area(source)
+    table_column = table_last_column(source, last_row, last_column)
+    if table_column is None:
+        table_column = last_column
+        audit.note(f"{title}: no se encontró la fila de totales; se copian todas las columnas", ok=False)
+    sheet = copy_sheet(source, workbook, title, last_row, table_column)
+    audit.transformation("TRA-501", f"«{file_name}» › {title}: copia de «{source.title}» del archivo global {period}")
+
+    omitted = loose_cells(source, last_row, table_column, last_column)
+    if omitted:
+        audit.transformation(
+            "LIM-501",
+            f"«{file_name}» › {title}: {omitted} celda{'s' if omitted > 1 else ''} a la derecha de la tabla sin copiar",
+        )
+    changed = adjust_cells(sheet, source, source_file.file_name, cut_off, prepared_by, audit)
+    extra = f" ({changed} celda{'s' if changed != 1 else ''} ajustada{'s' if changed != 1 else ''})" if changed else ""
+    loose = f", {omitted} suma{'s' if omitted != 1 else ''} suelta{'s' if omitted != 1 else ''} sin copiar" if omitted else ""
+    audit.note(f"{title} ← {period} › «{source.title}»{loose}{extra}")
+
+
+def used_area(sheet: Worksheet) -> tuple[int, int]:
+    """Última fila y última columna con un valor. El rango que declara la hoja puede ser mucho
+    mayor (en los globales de 2018 llega a la columna 16.375 por el formato de celdas vacías)."""
+    last_row = last_column = 1
+    for row in sheet.iter_rows():
+        for cell in row:
+            if cell.value is not None and cell.value != "":
+                last_row = max(last_row, cell.row)
+                last_column = max(last_column, cell.column)
+    return last_row, last_column
+
+
+def table_last_column(sheet: Worksheet, last_row: int, last_column: int) -> int | None:
+    """Última columna de la tabla: la última con un encabezado (texto) por encima de la primera
+    fila de totales («TOTAL» en las columnas A a C). None si no hay fila de totales."""
+    total_row = None
+    for row in sheet.iter_rows(min_row=1, max_row=last_row, max_col=config.TOTAL_ROW_COLUMNS):
+        if any(isinstance(cell.value, str) and re.match(config.TOTAL_ROW_LABEL, cell.value, re.IGNORECASE) for cell in row):
+            total_row = row[0].row
+            break
+    if total_row is None:
+        return None
+    columns = [
+        cell.column
+        for row in sheet.iter_rows(min_row=1, max_row=total_row - 1, max_col=last_column)
+        for cell in row
+        if isinstance(cell.value, str) and cell.value.strip()
+    ]
+    return max(columns, default=None)
+
+
+def loose_cells(sheet: Worksheet, last_row: int, table_column: int, last_column: int) -> int:
+    """Celdas con valor a la derecha de la tabla: sumas sueltas que no se copian. Regla LIM-501."""
+    if last_column <= table_column:
+        return 0
+    return sum(
+        1
+        for row in sheet.iter_rows(min_row=1, max_row=last_row, min_col=table_column + 1, max_col=last_column)
+        for cell in row
+        if cell.value is not None and cell.value != ""
+    )
+
+
+def adjust_cells(
+    sheet: Worksheet, source: Worksheet, source_file: str, cut_off: date, prepared_by: str, audit: AuditLog
+) -> int:
+    """Ajustes de la copia, cada uno registrado en el log: centavos negativos a 0 (LIM-502),
+    fecha de reporte (TRA-502) y nombre de quien elabora (TRA-503). Devuelve cuántas celdas cambiaron."""
+    changed = 0
+    for row in sheet.iter_rows():
+        for cell in row:
+            value = cell.value
+            new = value
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if config.NEGATIVE_CENTS_LIMIT < value < 0:
+                    new, rule = 0, "LIM-502"
+            elif isinstance(value, str) and re.search(config.REPORT_DATE_LABEL, value, re.IGNORECASE):
+                new, rule = report_date_text(value, cut_off), "TRA-502"
+            elif isinstance(value, str) and re.match(config.PREPARED_BY_LABEL, value.strip()):
+                label = re.match(config.PREPARED_BY_LABEL, value.strip()).group(1)
+                new, rule = f"{label}{prepared_by}", "TRA-503"
+            if new != value:
+                cell.value = new
+                audit.change(source_file, cell.row, f"{source.title}!{cell.column_letter}", value, new, rule)
+                changed += 1
+    return changed
+
+
+def report_date_text(text: str, cut_off: date) -> str:
+    """El rótulo de la fecha de reporte con la fecha de corte, conservando su separador
+    («FECHA DE REPORTE : 30/09/2026» → «FECHA DE REPORTE : 31/10/2026»)."""
+    def replace(match: re.Match) -> str:
+        separator = match.group(1)
+        return cut_off.strftime(f"%d{separator}%m{separator}%Y")
+    return re.sub(config.REPORT_DATE_VALUE, replace, text)
+
+
+def empty_sheet(workbook: Workbook, title: str, structure: str, file_name: str, audit: AuditLog) -> None:
+    """Pestaña sin fuente: solo sus encabezados, para completarla a mano. Regla TRA-504."""
+    header_sheet(workbook, title, config.EMPTY_SHEETS[structure], config.EMPTY_SHEET_HEADER)
+    reason = "todavía no tiene fuente; complétela a mano"
+    audit.transformation("TRA-504", EMPTY_SHEET_TEXT.format(title=title, file=file_name, reason=reason))
+    audit.note(f"{title}: creada vacía, solo con encabezados (sin fuente)", ok=False)
+
+
+def result_notice(audit: AuditLog) -> list[str]:
+    """Aviso al terminar: cuántos archivos se generaron y qué pestañas hay que completar a mano."""
+    files = next((t.detail for t in audit.transformations if t.rule == "TRA-505"), "")
+    empty: dict[str, list[str]] = {}
+    for item in audit.transformations:
+        match = EMPTY_SHEET_PATTERN.match(item.detail) if item.rule == "TRA-504" else None
+        if match:
+            empty.setdefault(match.group(1), []).append(match.group(2))
+    lines = [f"Se generaron {files}."] if files else []
+    if empty:
+        lines.append("Pestañas creadas vacías, para completar a mano o conseguir su fuente:")
+        for title, names in empty.items():
+            where = names[0] if len(names) == 1 else f"{len(names)} archivos"
+            lines.append(f"  {title}: {where}")
+    return lines

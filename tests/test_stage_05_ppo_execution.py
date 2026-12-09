@@ -1,37 +1,80 @@
-"""Pruebas de la Etapa 5 - Ejecución de los PPO (por ahora, sin reglas)."""
+"""Pruebas de la Etapa 5 - Ejecución de los PPO."""
+
+import zipfile
+from datetime import date
+from io import BytesIO
 
 import pytest
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font
 
 from core.runner import StageError, expected_file_matches, run_stage
 from core.stage import input_specs
 from stages import STAGES, stage_04_payment_detail, stage_05_ppo_execution
-from tests.helpers import make_xlsx
+from stages.stage_05_ppo_execution import config
+from stages.stage_05_ppo_execution.process import date_in_name
 
 # Nombres reales de los 5 archivos de la ejecución global.
-GLOBAL_NAMES = [
-    "Ejecución POA 2018 - NOVIEMBRE-30-26.xlsx",
-    "Ejecución POA 2019 - NOVIEMBRE-30-26.xlsx",
-    "Ejecución POA 2020 - NOVIEMBRE-30-26.xlsx",
-    "Ejecución PPO 2021 - NOVIEMBRE-30-26.xlsx",
-    "Ejecución PPO 2022 - 2030 - NOVIEMBRE-30-26.xlsx",
+GLOBAL_NAMES = {
+    "2018": "Ejecución POA 2018 - OCTUBRE-31-26.xlsx",
+    "2019": "Ejecución POA 2019 - OCTUBRE-31-26.xlsx",
+    "2020": "Ejecución POA 2020 - OCTUBRE-31-26.xlsx",
+    "2021": "Ejecución PPO 2021 - OCTUBRE-31-26.xlsx",
+    "2022-2030": "Ejecución PPO 2022 - 2030 - OCTUBRE-31-26.xlsx",
+}
+PARAMETERS = {"prepared_by": "Persona de prueba"}
+
+# Pestaña de una subcuenta en un archivo global: título combinado, fecha de reporte, encabezados
+# en la fila 2, una fila de datos con centavos negativos, la fila TOTAL con una suma suelta a la
+# derecha de la tabla (E4) y la firma.
+SUBACCOUNT_ROWS = [
+    ["EJECUCIÓN", None, None, "FECHA DE REPORTE : 30/09/2026"],
+    ["CONCEPTO", "ASIGNADO", "COMPROMETIDO", "DISPONIBLE"],
+    ["Proyecto", 100, -0.16, 100.16],
+    ["TOTAL", 100, -0.16, 100.16, 999],
+    [],
+    ["Elaboró:  Otra persona"],
 ]
 
 
-def global_files(names: list[str] = GLOBAL_NAMES) -> list:
-    """Un archivo por nombre, con dos pestañas (subcuentas) cada uno."""
-    return [
-        make_xlsx([["A"], [1]], sheet="Subcuenta 1", name=name, extra_sheets={"Subcuenta 2": [["A"], [2]]})
-        for name in names
-    ]
+def global_file(period: str, sheets: list[str], name: str | None = None) -> BytesIO:
+    """Archivo global del periodo con una pestaña igual (SUBACCOUNT_ROWS) por cada nombre."""
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for title in sheets:
+        sheet = workbook.create_sheet(title)
+        for row in SUBACCOUNT_ROWS:
+            sheet.append(row)
+        sheet.merge_cells("A1:C1")
+        sheet["A2"].font = Font(bold=True)
+        sheet.column_dimensions["A"].width = 30
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    buffer.name = name or GLOBAL_NAMES[period]
+    return buffer
 
 
-def all_files(global_names: list[str] = GLOBAL_NAMES) -> dict:
-    return {"ppo_global": global_files(global_names)}
+def global_files(names: dict[str, str] = GLOBAL_NAMES) -> list[BytesIO]:
+    """Los 5 globales con las pestañas de PDET (en 2022-2030, «PDET» y «PDET (2)»)."""
+    sheets = {"2022-2030": ["PDET", "PDET (2)"]}
+    return [global_file(period, sheets.get(period, ["PDET"]), name) for period, name in names.items()]
+
+
+def run(files: list | None = None, parameters: dict | None = PARAMETERS):
+    return run_stage(stage_05_ppo_execution, {"ppo_global": files or global_files()}, parameters=parameters)
+
+
+def output_files(result) -> dict[str, Workbook]:
+    """Libros del ZIP de salida, por nombre de archivo."""
+    with zipfile.ZipFile(BytesIO(result.output_bytes)) as archive:
+        return {name: load_workbook(BytesIO(archive.read(name))) for name in archive.namelist()}
 
 
 def matches(names: list[str]) -> list[tuple[str, str, bool]]:
     spec = input_specs(stage_05_ppo_execution)[0]
-    return [(m.expected, m.file_name, m.ok) for m in expected_file_matches(spec, global_files(names))]
+    files = [global_file("2018", ["PDET"], name) for name in names]
+    return [(m.expected, m.file_name, m.ok) for m in expected_file_matches(spec, files)]
 
 
 def test_stage_is_registered_after_stage_4():
@@ -44,18 +87,13 @@ def test_global_files_are_the_only_input():
     specs = input_specs(stage_05_ppo_execution)
     assert [s.key for s in specs] == ["ppo_global"]
     spec = specs[0]
-    assert spec.key == "ppo_global" and spec.multiple and spec.required
+    assert spec.multiple and spec.required and spec.workbook
     assert list(spec.expected_files) == ["2018", "2019", "2020", "2021", "2022-2030"]
 
 
 def test_each_global_file_is_recognized_by_its_name():
-    assert matches(GLOBAL_NAMES) == [
-        ("2018", GLOBAL_NAMES[0], True),
-        ("2019", GLOBAL_NAMES[1], True),
-        ("2020", GLOBAL_NAMES[2], True),
-        ("2021", GLOBAL_NAMES[3], True),
-        ("2022-2030", GLOBAL_NAMES[4], True),
-    ]
+    names = list(GLOBAL_NAMES.values())
+    assert matches(names) == [(period, name, True) for period, name in GLOBAL_NAMES.items()]
 
 
 def test_cut_off_date_in_the_name_does_not_change_the_period():
@@ -65,22 +103,98 @@ def test_cut_off_date_in_the_name_does_not_change_the_period():
 
 
 def test_missing_repeated_and_unknown_files_are_marked():
-    names = [GLOBAL_NAMES[0], GLOBAL_NAMES[0].replace("30-26", "30-26 (1)"), "Ejecucion 2019.xlsx"]
+    first = GLOBAL_NAMES["2018"]
+    names = [first, first.replace("31-26", "31-26 (1)"), "Ejecucion 2019.xlsx"]
     rows = matches(names)
     assert ("2018", names[0], False) in rows and ("2018", names[1], False) in rows
     assert ("2019", "", False) in rows
     assert ("", "Ejecucion 2019.xlsx", False) in rows
 
 
-def test_processes_the_five_files():
-    result = run_stage(stage_05_ppo_execution, all_files())
-    # Con varios archivos en la entrada principal no hay un único nombre original.
-    assert result.output_file_name == "ppo_execution_E05_procesado.xlsx"
-    assert result.output_bytes and result.log_bytes
-
-
 def test_stops_if_a_period_is_missing():
     with pytest.raises(StageError) as error:
-        run_stage(stage_05_ppo_execution, all_files(GLOBAL_NAMES[:4]))
+        run(global_files()[:4])
     assert any("falta el archivo de periodo 2022-2030" in p for p in error.value.problems)
 
+
+def test_cut_off_date_is_read_from_the_names():
+    assert date_in_name("Ejecución POA 2018 - OCTUBRE-31-26") == date(2026, 10, 31)
+    assert date_in_name("Ejecución PPO 2022 - 2030 - noviembre-30-2026") == date(2026, 11, 30)
+    assert date_in_name("Ejecución POA 2018") is None
+
+
+def test_stops_if_the_global_files_have_different_cut_off_dates():
+    names = {**GLOBAL_NAMES, "2021": "Ejecución PPO 2021 - SEPTIEMBRE-30-26.xlsx"}
+    with pytest.raises(StageError) as error:
+        run(global_files(names))
+    assert any("fechas de corte distintas" in p for p in error.value.problems)
+
+
+def test_prepared_by_is_required():
+    with pytest.raises(StageError) as error:
+        run(parameters={})
+    assert any("Elaboró" in p for p in error.value.problems)
+
+
+def test_generates_one_file_per_subaccount_in_a_zip():
+    result = run()
+    assert result.output_file_name == "ppo_execution_E05_procesado.zip"
+    files = output_files(result)
+    assert len(files) == len(config.SUBACCOUNTS)
+    assert "POA-PPO PDET 31-10-26.xlsx" in files and "PPO ADR 31-10-26.xlsx" in files
+    pdet = files["POA-PPO PDET 31-10-26.xlsx"]
+    assert pdet.sheetnames == [title for title, _, _ in config.SUBACCOUNTS["PDET"]["sheets"]]
+
+
+def test_period_sheet_is_a_copy_of_the_global_sheet_with_adjustments():
+    sheet = output_files(run())["POA-PPO PDET 31-10-26.xlsx"]["POA 2019"]
+    assert sheet["A3"].value == "Proyecto" and sheet["B3"].value == 100
+    assert sheet["A1"].value == "EJECUCIÓN" and "A1:C1" in [str(r) for r in sheet.merged_cells.ranges]
+    assert sheet["A2"].font.b and sheet.column_dimensions["A"].width == 30
+    # Fecha de reporte = fecha de corte, conservando el rótulo (TRA-502).
+    assert sheet["D1"].value == "FECHA DE REPORTE : 31/10/2026"
+    # Centavos negativos a 0 (LIM-502); los demás valores no cambian.
+    assert sheet["C3"].value == 0 and sheet["D3"].value == 100.16
+    # La suma suelta a la derecha de la tabla no se copia (LIM-501).
+    assert sheet.max_column == 4  # Antes de leer E4: leerla crea la celda
+    # Nombre de quien elabora (TRA-503).
+    assert sheet["A6"].value == "Elaboró:  Persona de prueba"
+
+
+def test_adjustments_are_in_the_log():
+    result = run()
+    rules = {change.rule for change in result.audit.changes}
+    assert {"LIM-502", "TRA-502", "TRA-503"} <= rules
+    assert any(t.rule == "LIM-501" for t in result.audit.transformations)
+
+
+def test_sheet_missing_in_the_global_file_is_created_empty_and_reported():
+    result = run()
+    # Los globales de prueba solo tienen PDET: la pestaña de ADR no existe en 2022-2030.
+    sheet = output_files(result)["PPO ADR 31-10-26.xlsx"]["PPO 2024 - 2027"]
+    assert sheet.max_row == 1 and sheet["A1"].value is None
+    assert any("PPO 2024 - 2027" in line for line in result.notice)
+    assert any("PPO 2024 - 2027: creada vacía" in line for line in result.audit.step_lines())
+
+
+def test_sheets_without_source_are_created_with_their_headers():
+    result = run()
+    pdet = output_files(result)["POA-PPO PDET 31-10-26.xlsx"]
+    detail = pdet["Detalle POA - PPO"]
+    assert [c.value for c in detail[1]] == config.EMPTY_SHEETS["DETAIL"][0] and detail.max_row == 1
+    assert pdet["Detalle Pagos"]["A1"].value == "IDENTIFICACIÓN"
+    assert any(line.startswith("  Detalle POA - PPO") for line in result.notice)
+
+
+def test_configuration_is_consistent():
+    periods = set(config.INPUTS["ppo_global"]["expected_files"])
+    for subaccount, settings in config.SUBACCOUNTS.items():
+        assert settings["prefix"] in ("POA-PPO", "PPO"), subaccount
+        titles = [title for title, _, _ in settings["sheets"]]
+        assert len(titles) == len(set(titles)), subaccount
+        for title, period, source in settings["sheets"]:
+            assert len(title) <= 31 and title == title.strip(), (subaccount, title)
+            if period is None:
+                assert source in config.EMPTY_SHEETS, (subaccount, title)
+            else:
+                assert period in periods, (subaccount, title)

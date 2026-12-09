@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
+from core.reader import read_file
 from core.runner import StageError, result_file_names, run_stage, save_result
 from core.settings import SEVERITY_FILLS, WARNING
 from core.stage import applied_rules, input_specs
@@ -208,6 +209,21 @@ def test_expected_files_need_a_multiple_input_and_valid_patterns():
     broken = {"main": {"label": "Principal", "columns": None, "multiple": True, "expected_files": {"2018": "(2018"}}}
     with pytest.raises(ValueError, match="Expresión no válida"):
         input_specs(SimpleNamespace(INPUTS=broken))
+
+
+def test_workbook_inputs_cannot_declare_columns():
+    inputs = {"main": {"label": "Principal", "columns": {"A": "text"}, "workbook": True}}
+    with pytest.raises(ValueError, match="workbook"):
+        input_specs(SimpleNamespace(INPUTS=inputs))
+
+
+def test_workbook_input_is_opened_only_when_processing():
+    # Al cargar (validate_input) solo se verifica que abra; al procesar se abre el libro completo.
+    spec = SimpleNamespace(INPUTS={"main": {"label": "Principal", "columns": None, "workbook": True, "fast_read": True}})
+    file = make_xlsx([["A"], [1]], name="libro.xlsx")
+    assert read_file(file, input_specs(spec)[0], open_workbook=False).workbook is None
+    result = read_file(file, input_specs(spec)[0])
+    assert result.workbook.file_name == "libro.xlsx" and result.workbook.workbook.sheetnames == ["Datos"]
 
 
 def test_result_name_comes_from_the_main_input():
