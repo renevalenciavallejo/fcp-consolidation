@@ -235,7 +235,7 @@ def test_detail_comes_from_the_b2_base_sheet():
     assert detail.cell(2, column["TERCERO"]).value == "Tercero dos"
     assert detail.cell(2, column["POA-PPO"]).value == "PPO 2022"  # Sale de «POA-PPO (2)»
     date_cell = detail.cell(2, column["Fecha CDP (FCP 2019)"])
-    assert date_cell.value == datetime(2026, 3, 4) and date_cell.number_format == config.DETAIL_DATE_FORMAT
+    assert date_cell.value == datetime(2026, 3, 4) and date_cell.number_format == "dd/mm/yyyy"
     total = column["TOTAL COMPROMETIDO - TOTAL CON CDP"]
     assert detail.cell(4, total).value == 110.5 and detail.cell(4, total).font.b
     assert detail.cell(4, column["TOTAL PAGADO"]).value == 50
@@ -307,3 +307,25 @@ def test_control_different_from_0_is_reported():
     assert output_files(result)["POA-PPO PDET 31-10-26.xlsx"]["POA 2019"].max_row == 9
     assert "  POA-PPO PDET 31-10-26.xlsx › POA 2019: -1.500,50" in result.notice
     assert any("✗" in line and "POA 2019: la validación" in line for line in result.audit.step_lines())
+
+
+def test_detail_has_the_format_of_the_subaccount_files():
+    detail = output_files(run())["POA-PPO PDET 31-10-26.xlsx"]["Detalle POA - PPO"]
+    headers = [" ".join(str(c.value).split()) for c in detail[1]]
+    column = {header: position + 1 for position, header in enumerate(headers)}
+    layout = config.DETAIL_LAYOUT
+    item = detail.cell(1, 1)
+    assert item.fill.fgColor.rgb.endswith(layout["header"]["fill"]) and item.font.b
+    assert item.font.color.rgb.endswith("FFFFFF") and item.alignment.wrap_text
+    assert detail.cell(1, column["CDP (FCP 2018)"]).fill.fgColor.rgb.endswith("FF0000")
+    assert detail.cell(1, column["CDP (FCP 2019)"]).fill.fgColor.rgb.endswith("92D050")
+    assert detail.row_dimensions[1].height == layout["header_height"]
+    assert detail.column_dimensions["C"].width == layout["widths"]["TERCERO"]
+    tercero = detail.cell(3, column["TERCERO"])
+    assert tercero.alignment.horizontal == "left" and tercero.border.left.style == "thin"
+    assert tercero.font.name == "Calibri Light" and tercero.font.sz == 10
+    amount = detail.cell(3, column["TOTAL PAGADO"])
+    assert amount.number_format == config.DETAIL_CURRENCY_FORMAT
+    total = detail.cell(4, column["TOTAL PAGADO"])
+    assert total.fill.fgColor.rgb.endswith(layout["header"]["fill"]) and total.number_format == config.DETAIL_CURRENCY_FORMAT
+    assert detail.freeze_panes == "A2" and detail.auto_filter.ref == f"A1:{detail.cell(1, len(headers)).column_letter}3"

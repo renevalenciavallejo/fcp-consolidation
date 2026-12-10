@@ -6,12 +6,14 @@ todavía no tienen fuente se crean vacías (ver ANALISIS_GENERACION_SUBCUENTAS.m
 """
 
 import re
+from copy import copy
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from core.audit import AuditLog
@@ -19,7 +21,7 @@ from core.cleaning import comparable_text
 from core.reader import WorkbookFile
 from core.runner import StageError
 from core.settings import MONTH_NAMES
-from core.writer import copy_sheet, header_sheet
+from core.writer import THIN_BORDER, copy_sheet, header_sheet
 from stages.stage_05_ppo_execution import config
 
 # Texto de las pestañas creadas vacías en el log; RESULT_NOTICE lo lee para avisar al usuario.
@@ -299,42 +301,44 @@ def detail_sheet(
     """Detalle de compromisos: los registros de la subcuenta en BASE, con las columnas del detalle
     (TRA-507), y la fila TOTAL al final (TRA-508). Sin registros, quedan solo los encabezados."""
     rows = config.EMPTY_SHEETS[structure]
-    sheet = header_sheet(workbook, title, rows, config.EMPTY_SHEET_HEADER)
     headers = [" ".join(str(h).split()) if h is not None else "" for h in rows[-1]]
+    sheet = workbook.create_sheet(title)
+    layout = config.DETAIL_LAYOUT
+    header_style = detail_header_style(layout)
+    for column, (text, header) in enumerate(zip(rows[-1], headers), start=1):
+        cell = sheet.cell(1, column, text)
+        style_cell(cell, header_style, fill=layout["header_fills"].get(header))
+        width = layout["widths"].get(header, layout["default_width"])
+        sheet.column_dimensions[get_column_letter(column)].width = width
+    sheet.row_dimensions[1].height = layout["header_height"]
+    sheet.freeze_panes = "A2"
     if records is None or records.empty:
         audit.transformation("TRA-504", EMPTY_SHEET_TEXT.format(
             title=title, file=file_name, reason=f"la pestaña BASE no tiene registros de «{base_name}»"))
         audit.note(f"{title}: creada vacía, la pestaña BASE no tiene registros de «{base_name}»", ok=False)
         return
     sources = [config.DETAIL_SOURCE_COLUMNS.get(header) for header in headers]
-    # Cada fila se escribe en su número: sheet.append empezaría después de la fila que crea
-    # el panel inmovilizado y dejaría una fila vacía debajo de los encabezados.
-    first = len(rows) + 1
+    first, last = 2, len(records) + 1
     for number, record in enumerate(records.itertuples(index=False), start=first):
         values = dict(zip(records.columns, record))
         for column, source in enumerate(sources, start=1):
             value = cell_value(values.get(source)) if source else None
             if value is not None:
                 sheet.cell(number, column, value)
-    last = first + len(records) - 1
+    data_style(sheet, headers, first, last, layout)
+
     totals = [None] * len(headers)
     totals[0] = config.DETAIL_TOTAL_LABEL
     for position, header in enumerate(headers):
-        column = position + 1
-        if header.startswith("Fecha"):
-            number_format(sheet, column, first, last, config.DETAIL_DATE_FORMAT)
         if header in config.DETAIL_TOTAL_COLUMNS:
-            number_format(sheet, column, first, last, config.DETAIL_AMOUNT_FORMAT)
             totals[position] = sum(
-                sheet.cell(row, column).value for row in range(first, last + 1)
-                if isinstance(sheet.cell(row, column).value, (int, float))
+                value for value in (sheet.cell(row, position + 1).value for row in range(first, last + 1))
+                if isinstance(value, (int, float))
             )
     for position, header in enumerate(headers):
         cell = sheet.cell(last + 1, position + 1, totals[position])
-        cell.font = Font(bold=True)
-        if header in config.DETAIL_TOTAL_COLUMNS:
-            cell.number_format = config.DETAIL_AMOUNT_FORMAT
-    sheet.auto_filter.ref = f"A{len(rows)}:{sheet.cell(last, len(headers)).column_letter}{last}"
+        style_cell(cell, header_style, number_format=layout["formats"].get(header) if totals[position] is not None else None)
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{last}"
     count = len(records)
     audit.transformation("TRA-507", f"«{file_name}» › {title}: {count} registros de «{base_name}» de la pestaña BASE")
     audit.transformation("TRA-508", f"«{file_name}» › {title}: fila TOTAL")
@@ -350,10 +354,44 @@ def cell_value(value):
     return value
 
 
-def number_format(sheet: Worksheet, column: int, first: int, last: int, fmt: str) -> None:
-    """Formato de número de una columna, en las filas de datos."""
-    for row in range(first, last + 1):
-        sheet.cell(row, column).number_format = fmt
+def detail_header_style(layout: dict) -> dict:
+    """Fuente, relleno, bordes y alineación de los encabezados (y de la fila TOTAL) del detalle."""
+    header = layout["header"]
+    return {
+        "font": Font(name=header["font"], size=header["size"], bold=header["bold"], color=header["color"]),
+        "fill": header["fill"],
+        "alignment": Alignment(horizontal="center", vertical="center", wrap_text=True),
+    }
+
+
+def style_cell(cell, style: dict, fill: str | None = None, number_format: str | None = None) -> None:
+    """Aplica a una celda el estilo de `detail_header_style` (o uno de datos), con bordes finos."""
+    cell.font = style["font"]
+    color = fill or style.get("fill")
+    if color:
+        cell.fill = PatternFill("solid", start_color=color, end_color=color)
+    cell.border = THIN_BORDER
+    cell.alignment = style["alignment"]
+    if number_format:
+        cell.number_format = number_format
+
+
+def data_style(sheet: Worksheet, headers: list[str], first: int, last: int, layout: dict) -> None:
+    """Formato de las filas de datos del detalle, columna por columna.
+
+    Registrar un formato en el libro es lento, así que se aplica a la primera celda de cada
+    columna y las demás reciben la misma referencia (`_style`): con 7.000 filas pasa de
+    minutos a segundos.
+    """
+    data = layout["data"]
+    font = Font(name=data["font"], size=data["size"])
+    for column, header in enumerate(headers, start=1):
+        horizontal = "left" if header in layout["left_columns"] else "center"
+        style = {"font": font, "alignment": Alignment(horizontal=horizontal, vertical="center", wrap_text=True)}
+        model = sheet.cell(first, column)
+        style_cell(model, style, number_format=layout["formats"].get(header))
+        for row in range(first + 1, last + 1):
+            sheet.cell(row, column)._style = copy(model._style)
 
 
 def empty_sheet(workbook: Workbook, title: str, structure: str, file_name: str, audit: AuditLog) -> None:

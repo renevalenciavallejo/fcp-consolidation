@@ -164,11 +164,49 @@ DETAIL_SOURCE_COLUMNS = {
 DETAIL_TOTAL_COLUMNS = [
     "TOTAL COMPROMETIDO - TOTAL CON CDP", "TOTAL COMPROMETIDO", "TOTAL PAGADO", "PENDIENTE POR PAGAR",
 ]
-DETAIL_TOTAL_LABEL = "TOTAL"
-DETAIL_AMOUNT_FORMAT = "#,##0.00"
+# Formato contable con «$» de los valores del detalle (como en los archivos de octubre).
+DETAIL_CURRENCY_FORMAT = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)'
 
-# Formato de las columnas de fechas del detalle (las que empiezan por «Fecha»).
-DETAIL_DATE_FORMAT = "dd/mm/yyyy"
+DETAIL_TOTAL_LABEL = "TOTAL"
+
+# Formato del detalle de compromisos, tomado de los archivos de las subcuentas de octubre de 2026
+# (TRA-507). Colores en RGB; anchos en unidades de Excel. Las columnas se nombran por su
+# encabezado sin saltos de línea ni espacios dobles.
+DETAIL_LAYOUT = {
+    # Encabezados (y fila TOTAL): azul oscuro, letra blanca en negrilla, centrados y ajustados.
+    "header": {"font": "Calibri Light", "size": 10, "bold": True, "color": "FFFFFF", "fill": "2F5597"},
+    "header_height": 63.75,
+    # Encabezados de CDP y CRP: rojo los de 2018 y verde los de 2019.
+    "header_fills": {
+        "CDP (FCP 2018)": "FF0000", "Fecha CDP (FCP 2018)": "FF0000",
+        "CRP (FCP 2018)": "FF0000", "Fecha CRP (FCP 2018)": "FF0000",
+        "CDP (FCP 2019)": "92D050", "Fecha CDP (FCP 2019)": "92D050",
+        "CRP (FCP 2019)": "92D050", "Fecha CRP (FCP 2019)": "92D050",
+    },
+    # Datos: centrados y ajustados, salvo los textos largos, alineados a la izquierda.
+    "data": {"font": "Calibri Light", "size": 10},
+    "left_columns": ["TERCERO", "ORIGEN RECURSOS", "DETALLE OTROS RECURSOS", "LÍNEA DE ACCIÓN", "ACTIVIDAD", "META"],
+    # Formato de número por columna; las demás quedan en «General».
+    "formats": {
+        "CONTRATO": "0",
+        "CDP (FCP 2018)": "0", "CRP (FCP 2018)": "0", "CDP (FCP 2019)": "0", "CRP (FCP 2019)": "0",
+        "Fecha CDP (FCP 2018)": "dd/mm/yyyy", "Fecha CRP (FCP 2018)": "dd/mm/yyyy",
+        "Fecha CDP (FCP 2019)": "dd/mm/yyyy", "Fecha CRP (FCP 2019)": "dd/mm/yyyy",
+        "TOTAL COMPROMETIDO - TOTAL CON CDP": DETAIL_CURRENCY_FORMAT,
+        "TOTAL COMPROMETIDO": DETAIL_CURRENCY_FORMAT,
+        "TOTAL PAGADO": DETAIL_CURRENCY_FORMAT,
+        "PENDIENTE POR PAGAR": DETAIL_CURRENCY_FORMAT,
+    },
+    # Ancho por columna; las que no están aquí toman `default_width`.
+    "widths": {
+        "ITEM": 11, "ID SOLICITUD": 15, "TERCERO": 38, "IDENTIFICACION": 20, "CONTRATO": 14,
+        "DDP (FIDUCOLDEX)": 14, "RESOLUCION": 20, "SUBCUENTA": 20, "ORIGEN RECURSOS": 19,
+        "POA-PPO": 14, "POA-PPO (2)": 14, "LÍNEA DE ACCIÓN": 38, CARBON_TAX_HEADER: 23,
+        "TOTAL COMPROMETIDO - TOTAL CON CDP": 23, "TOTAL COMPROMETIDO": 23, "TOTAL PAGADO": 21,
+        "PENDIENTE POR PAGAR": 21,
+    },
+    "default_width": 13,
+}
 
 # Encabezados de las pestañas que todavía no tienen fuente (R12): la herramienta las crea
 # vacías, solo con estas filas, para que el usuario las complete. Tomados del ejemplo de octubre
