@@ -30,6 +30,9 @@ class InputSpec:
     # None = estructura todavía sin especificar: solo se verifica que el archivo abra como .xlsx.
     columns: dict[str, str] | None
     allow_extra_columns: bool = False
+    # Las columnas sin encabezado se ignoran aunque tengan datos (cálculos auxiliares del usuario
+    # al final de la hoja); sin esta opción detienen el proceso (EST-006).
+    ignore_unnamed_columns: bool = False
     check_column_order: bool = False
     # Entrada con un archivo por cada fecha distinta de otra entrada: (entrada, columna).
     per_date: tuple[str, str] | None = None
@@ -63,6 +66,7 @@ def input_specs(stage: ModuleType) -> list[InputSpec]:
             header_row=data.get("header_row", 1),
             columns=data.get("columns"),
             allow_extra_columns=data.get("allow_extra_columns", False),
+            ignore_unnamed_columns=data.get("ignore_unnamed_columns", False),
             check_column_order=data.get("check_column_order", False),
             per_date=(per_date["input"], per_date["column"]) if per_date else None,
             name_contains=data.get("name_contains"),

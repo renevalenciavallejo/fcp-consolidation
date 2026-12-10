@@ -9,10 +9,13 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pandas as pd
 from openpyxl import Workbook
+from openpyxl.styles import Font
 from openpyxl.worksheet.worksheet import Worksheet
 
 from core.audit import AuditLog
+from core.cleaning import comparable_text
 from core.reader import WorkbookFile
 from core.runner import StageError
 from core.settings import MONTH_NAMES
@@ -34,6 +37,9 @@ def process(inputs: dict, audit: AuditLog, parameters: dict[str, str]) -> dict[s
     audit.step("Leyendo la fecha de corte en el nombre de los archivos globales")
     cut_off = cut_off_date(global_files, audit)
 
+    audit.step("Leyendo el detalle de compromisos de la pestaña BASE del B2")
+    details = detail_records(inputs["b2_budget"], audit)
+
     outputs = {}
     for subaccount, settings in config.SUBACCOUNTS.items():
         name = f"{settings['prefix']} {subaccount} {cut_off.strftime(config.FILE_DATE_FORMAT)}.xlsx"
@@ -41,7 +47,10 @@ def process(inputs: dict, audit: AuditLog, parameters: dict[str, str]) -> dict[s
         workbook = Workbook()
         workbook.remove(workbook.active)  # Se quita la hoja vacía con que nace el libro
         for title, period, source in settings["sheets"]:
-            if period is None:
+            if period is None and source in config.DETAIL_SHEETS and settings.get("base_subaccount"):
+                base = settings["base_subaccount"]
+                detail_sheet(workbook, title, source, base, details.get(comparable_text(base)), name, audit)
+            elif period is None:
                 empty_sheet(workbook, title, source, name, audit)
             else:
                 period_sheet(workbook, title, global_files[period], period, source, name, cut_off, parameters["prepared_by"], audit)
@@ -263,6 +272,88 @@ def report_date_text(text: str, cut_off: date) -> str:
         separator = match.group(1)
         return cut_off.strftime(f"%d{separator}%m{separator}%Y")
     return re.sub(config.REPORT_DATE_VALUE, replace, text)
+
+
+def detail_records(base: pd.DataFrame, audit: AuditLog) -> dict[str, pd.DataFrame]:
+    """Registros de la pestaña BASE agrupados por SUBCUENTA (sin distinguir mayúsculas, tildes ni
+    espacios), en el orden de BASE. Informa las subcuentas de BASE que no tienen archivo."""
+    keys = base["SUBCUENTA"].map(lambda value: comparable_text(value) if isinstance(value, str) else "")
+    groups = {key: base[keys == key] for key in dict.fromkeys(keys) if key}
+    active = {comparable_text(s["base_subaccount"]) for s in config.SUBACCOUNTS.values() if s.get("base_subaccount")}
+    audit.note(f"{len(base)} registros de {len(groups)} subcuentas")
+    unused = [
+        f"{frame['SUBCUENTA'].iloc[0]} ({len(frame)})" for key, frame in groups.items() if key not in active
+    ]
+    if unused:
+        audit.note(f"Sin archivo de subcuenta (no están activas), no se usan: {', '.join(unused)}")
+    blank = int((keys == "").sum())
+    if blank:
+        audit.note(f"{blank} fila{'s' if blank > 1 else ''} sin SUBCUENTA (por ejemplo, sumas sueltas al final), no se usa{'n' if blank > 1 else ''}")
+    return groups
+
+
+def detail_sheet(
+    workbook: Workbook, title: str, structure: str, base_name: str, records: pd.DataFrame | None,
+    file_name: str, audit: AuditLog,
+) -> None:
+    """Detalle de compromisos: los registros de la subcuenta en BASE, con las columnas del detalle
+    (TRA-507), y la fila TOTAL al final (TRA-508). Sin registros, quedan solo los encabezados."""
+    rows = config.EMPTY_SHEETS[structure]
+    sheet = header_sheet(workbook, title, rows, config.EMPTY_SHEET_HEADER)
+    headers = [" ".join(str(h).split()) if h is not None else "" for h in rows[-1]]
+    if records is None or records.empty:
+        audit.transformation("TRA-504", EMPTY_SHEET_TEXT.format(
+            title=title, file=file_name, reason=f"la pestaña BASE no tiene registros de «{base_name}»"))
+        audit.note(f"{title}: creada vacía, la pestaña BASE no tiene registros de «{base_name}»", ok=False)
+        return
+    sources = [config.DETAIL_SOURCE_COLUMNS.get(header) for header in headers]
+    # Cada fila se escribe en su número: sheet.append empezaría después de la fila que crea
+    # el panel inmovilizado y dejaría una fila vacía debajo de los encabezados.
+    first = len(rows) + 1
+    for number, record in enumerate(records.itertuples(index=False), start=first):
+        values = dict(zip(records.columns, record))
+        for column, source in enumerate(sources, start=1):
+            value = cell_value(values.get(source)) if source else None
+            if value is not None:
+                sheet.cell(number, column, value)
+    last = first + len(records) - 1
+    totals = [None] * len(headers)
+    totals[0] = config.DETAIL_TOTAL_LABEL
+    for position, header in enumerate(headers):
+        column = position + 1
+        if header.startswith("Fecha"):
+            number_format(sheet, column, first, last, config.DETAIL_DATE_FORMAT)
+        if header in config.DETAIL_TOTAL_COLUMNS:
+            number_format(sheet, column, first, last, config.DETAIL_AMOUNT_FORMAT)
+            totals[position] = sum(
+                sheet.cell(row, column).value for row in range(first, last + 1)
+                if isinstance(sheet.cell(row, column).value, (int, float))
+            )
+    for position, header in enumerate(headers):
+        cell = sheet.cell(last + 1, position + 1, totals[position])
+        cell.font = Font(bold=True)
+        if header in config.DETAIL_TOTAL_COLUMNS:
+            cell.number_format = config.DETAIL_AMOUNT_FORMAT
+    sheet.auto_filter.ref = f"A{len(rows)}:{sheet.cell(last, len(headers)).column_letter}{last}"
+    count = len(records)
+    audit.transformation("TRA-507", f"«{file_name}» › {title}: {count} registros de «{base_name}» de la pestaña BASE")
+    audit.transformation("TRA-508", f"«{file_name}» › {title}: fila TOTAL")
+    audit.note(f"{title} ← BASE › «{base_name}»: {count} registros y fila TOTAL")
+
+
+def cell_value(value):
+    """Valor de BASE tal como se escribe en el detalle: las celdas vacías quedan vacías."""
+    if value is None or (isinstance(value, float) and pd.isna(value)) or value == "":
+        return None
+    if isinstance(value, pd.Timestamp):
+        return value.to_pydatetime()
+    return value
+
+
+def number_format(sheet: Worksheet, column: int, first: int, last: int, fmt: str) -> None:
+    """Formato de número de una columna, en las filas de datos."""
+    for row in range(first, last + 1):
+        sheet.cell(row, column).number_format = fmt
 
 
 def empty_sheet(workbook: Workbook, title: str, structure: str, file_name: str, audit: AuditLog) -> None:

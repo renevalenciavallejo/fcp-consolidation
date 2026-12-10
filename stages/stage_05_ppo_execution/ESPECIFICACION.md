@@ -2,7 +2,7 @@
 
 Objetivo: generar los archivos con la información de la ejecución de los PPO.
 
-**Estado actual:** se cargan en un campo los 5 archivos de la ejecución global (reconocidos por su nombre) y se escribe el nombre de quien elabora («Elaboró»). La etapa genera los 25 archivos de las subcuentas, uno por subcuenta, y los entrega juntos en un ZIP. Cada pestaña de periodo es la copia de la pestaña de la subcuenta en el global del periodo (el global es la fuente de verdad); las pestañas que todavía no tienen fuente (detalle de compromisos, detalle de pagos, pestañas propias de una subcuenta) se crean vacías, solo con sus encabezados. Los archivos de las subcuentas del mes anterior no se cargan: las pestañas, sus nombres y los encabezados de las pestañas vacías están en `config.py` (`SUBACCOUNTS` y `EMPTY_SHEETS`). El análisis que sustenta estas reglas está en [ANALISIS_GENERACION_SUBCUENTAS.md](ANALISIS_GENERACION_SUBCUENTAS.md).
+**Estado actual:** se cargan en un campo los 5 archivos de la ejecución global (reconocidos por su nombre), el archivo B2 de presupuesto revisado y se escribe el nombre de quien elabora («Elaboró»). La etapa genera los 25 archivos de las subcuentas, uno por subcuenta, y los entrega juntos en un ZIP. Cada pestaña de periodo es la copia de la pestaña de la subcuenta en el global del periodo (el global es la fuente de verdad); las pestañas que todavía no tienen fuente (detalle de pagos, pestañas propias de una subcuenta) se crean vacías, solo con sus encabezados. El detalle de compromisos sale de la pestaña BASE del B2. Solo se generan las subcuentas activas, las del ejemplo de octubre (`SUBACCOUNTS`). Los archivos de las subcuentas del mes anterior no se cargan: las pestañas, sus nombres y los encabezados de las pestañas vacías están en `config.py` (`SUBACCOUNTS` y `EMPTY_SHEETS`). El análisis que sustenta estas reglas está en [ANALISIS_GENERACION_SUBCUENTAS.md](ANALISIS_GENERACION_SUBCUENTAS.md).
 
 ## Archivos de entrada
 
@@ -27,7 +27,20 @@ Cinco archivos con la información global de la ejecución, uno por año y uno p
 
 Debajo del campo, una tabla de control muestra, por periodo, el archivo cargado y su estado. Si un archivo no se reconoce, coincide con más de un periodo o hay dos archivos del mismo periodo, Procesar se deshabilita hasta corregirlo; si falta un periodo, no se puede procesar (EST-007).
 
-Todos los archivos deben tener la misma fecha de corte en el nombre (por ejemplo OCTUBRE-31-26); si falta en alguno o no coinciden, la etapa se detiene sin generar resultados. Las pestañas se buscan por nombre (sin distinguir mayúsculas ni espacios sobrantes). Al abrirlos se descartan en memoria las tablas dinámicas, que solo hacían lenta la lectura (con el ejemplo de octubre, el procesamiento completo tarda unos 20 segundos).
+Todos los archivos deben tener la misma fecha de corte en el nombre (por ejemplo OCTUBRE-31-26); si falta en alguno o no coinciden, la etapa se detiene sin generar resultados. Las pestañas se buscan por nombre (sin distinguir mayúsculas ni espacios sobrantes). Al abrirlos se descartan en memoria las tablas dinámicas, que solo hacían lenta la lectura (con el ejemplo de octubre y el B2, el procesamiento completo tarda unos 40 segundos).
+
+### B2 presupuesto revisado
+
+Archivo B2 de presupuesto revisado (por ejemplo «B2_PPT0_REVISADA Oct-31-26.xlsx»), obligatorio. Es la fuente del detalle de compromisos: según el área del proceso, el detalle sale de la pestaña BASE filtrada por subcuenta (columna X, SUBCUENTA), ocultando las columnas que no se necesitan.
+
+| Elemento | Valor esperado |
+| --- | --- |
+| Hoja | `BASE`, encabezados en la fila 1 |
+| Columnas obligatorias | Las 28 que pasan al detalle (ITEM, ID SOLICITUD, TERCERO, …, TOTAL COMPROMETIDO, TOTAL PAGADO, PENDIENTE POR PAGAR) y SUBCUENTA (`INPUTS` de `config.py`) |
+| Otras columnas | Se aceptan (unas 150: pagos por mes, validaciones); las que no tienen encabezado (cálculos auxiliares al final, columnas ER a EW) se ignoran |
+| Lectura | Rápida (solo valores), unos 4 segundos para 23.000 filas |
+
+Se valida apenas se carga; si le falta una columna o la hoja BASE, no se puede procesar. Las subcuentas de BASE sin archivo (no activas, por ejemplo JUSTICIA ESPECIAL PARA LA PAZ) y las filas sin SUBCUENTA (sumas sueltas al final) no se usan; el log las cuenta.
 
 ### Parámetro «Elaboró»
 
@@ -46,6 +59,8 @@ Nombre de quien elabora los archivos. Obligatorio; se propone el último valor u
 | TRA-502 | La fecha del rótulo «Fecha de reporte» es la fecha de corte de los archivos globales (se conserva el rótulo y el separador) |
 | TRA-503 | En «Elaboró:» va el nombre que escribe el usuario |
 | TRA-506 | Todas las columnas de las pestañas copiadas quedan visibles, aunque estén ocultas en el archivo global (una columna con ancho 0 toma un ancho visible). Las filas ocultas se conservan como en el global |
+| TRA-507 | El detalle de compromisos («Detalle POA - PPO» o «Detalle PPO») son los registros de BASE cuya SUBCUENTA es la de la subcuenta (`base_subaccount` de `SUBACCOUNTS`; sin distinguir mayúsculas, tildes ni espacios), en el orden de BASE, solo con las columnas del detalle de cada subcuenta (`EMPTY_SHEETS`; la columna de BASE de cada una en `DETAIL_SOURCE_COLUMNS`). «POA-PPO» sale de «POA-PPO (2)» y «TOTAL COMPROMETIDO - TOTAL CON CDP» de «TOTAL COMPROMETIDO», como en los detalles de octubre. Solo valores; fechas en `dd/mm/aaaa` y valores con separador de miles. Si BASE no tiene registros de la subcuenta, el detalle se crea vacío (TRA-504) |
+| TRA-508 | Al final del detalle va la fila TOTAL con la suma de TOTAL COMPROMETIDO, TOTAL PAGADO y PENDIENTE POR PAGAR, como valores. La validación que los archivos de octubre tenían debajo (pagado del detalle menos pagado de la pestaña de periodo) no se agrega |
 | TRA-504 | Las pestañas sin fuente se crean vacías, solo con sus encabezados (`EMPTY_SHEETS`). Si un archivo global no tiene la pestaña de una subcuenta (por ejemplo, PRIMERA INFANCIA en 2020), la pestaña se crea vacía y el log lo indica con ✗, para conseguir su fuente |
 | TRA-505 | Cada subcuenta queda en su archivo «POA-PPO <subcuenta> <dd-mm-aa>.xlsx» o «PPO <subcuenta> <dd-mm-aa>.xlsx» (fecha de corte); todos se entregan juntos en un ZIP |
 
@@ -58,6 +73,7 @@ Un ZIP (`ppo_execution_E05_procesado.zip`) con un archivo por subcuenta de `SUBA
 ## Tareas manuales del usuario
 
 - Revisar en el global el detalle de apropiación de las pestañas cuya validación no da 0 (LIM-503; el aviso final las lista).
-- Completar las pestañas creadas vacías (detalle de compromisos, detalle de pagos y pestañas propias de algunas subcuentas) mientras se define su fuente.
+- Completar las pestañas creadas vacías (detalle de pagos y pestañas propias de algunas subcuentas) mientras se define su fuente.
+- Agregar en `SUBACCOUNTS` una subcuenta que se active (con su `base_subaccount`), o quitar una que deje de estar activa.
 - Conseguir la fuente de las pestañas que faltan en los globales (el log las marca con ✗).
 - Revisar en el log los valores ajustados.

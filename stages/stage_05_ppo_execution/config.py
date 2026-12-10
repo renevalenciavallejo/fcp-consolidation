@@ -4,6 +4,11 @@ Análisis y decisiones de negocio en ANALISIS_GENERACION_SUBCUENTAS.md.
 """
 
 # Entradas que necesita la etapa.
+# Encabezado de la columna del impuesto al carbono, igual en la pestaña BASE del B2 y en el detalle.
+CARBON_TAX_HEADER = (
+    "Corresponde al 15% de los recursos del Impuesto al Carbono según Ley 1955 de 2019 - Artículo 10?"
+)
+
 INPUTS = {
     # Ejecución global: 5 archivos, uno por año (2018 a 2021) y uno para el periodo 2022-2030,
     # cargados en un solo campo. Cada archivo trae una pestaña por subcuenta.
@@ -32,6 +37,36 @@ INPUTS = {
             "2021": r"\b(POA|PPO)\s*2021\b",
             "2022-2030": r"\b(POA|PPO)\s*2022\s*-\s*2030\b",
         },
+    },
+    # Archivo B2 de presupuesto revisado: su pestaña BASE tiene un registro por compromiso de
+    # todas las subcuentas y es la fuente del detalle de compromisos (TRA-507).
+    "b2_budget": {
+        "label": "B2 presupuesto revisado (detalle de compromisos)",
+        "multiple": False,
+        "required": True,
+        "sheet": "BASE",
+        "header_row": 1,
+        # Columnas que se pasan al detalle (y SUBCUENTA, con la que se filtra). Se copian tal
+        # como están, sin convertirlas; el tipo solo documenta qué contienen.
+        "columns": {
+            "ITEM": "number", "ID SOLICITUD": "text", "TERCERO": "text", "IDENTIFICACION": "text",
+            "CONTRATO": "text", "AÑO CONTRATO": "text", "DDP (FIDUCOLDEX)": "text",
+            "CDP (FCP 2018)": "text", "Fecha CDP (FCP 2018)": "date",
+            "CRP (FCP 2018)": "text", "Fecha CRP (FCP 2018)": "date",
+            "CDP (FCP 2019)": "text", "Fecha CDP (FCP 2019)": "date",
+            "CRP (FCP 2019)": "text", "Fecha CRP (FCP 2019)": "date",
+            "RESOLUCION": "text", "SUBCUENTA": "text", "ORIGEN RECURSOS": "text",
+            "DETALLE OTROS RECURSOS": "text", "POA-PPO (2)": "text", "VIGENCIA RECURSOS": "text",
+            "LÍNEA DE ACCIÓN": "text", "ACTIVIDAD": "text", "META": "text",
+            CARBON_TAX_HEADER: "text",
+            "TOTAL COMPROMETIDO": "number", "TOTAL PAGADO": "number", "PENDIENTE POR PAGAR": "number",
+        },
+        # La pestaña tiene unas 150 columnas (pagos por mes, validaciones) que no se usan.
+        "allow_extra_columns": True,
+        # Al final (columnas ER a EW) hay cálculos auxiliares sin encabezado; no se leen.
+        "ignore_unnamed_columns": True,
+        # Unas 23.000 filas: la lectura rápida tarda unos 4 segundos.
+        "fast_read": True,
     },
 }
 
@@ -92,11 +127,48 @@ RULES = {
     "TRA-503": "En «Elaboró:» va el nombre que escribe el usuario al procesar.",
     "TRA-504": "Las pestañas sin fuente (no están en los archivos globales) se crean vacías, solo con sus encabezados, para completarlas a mano.",
     "TRA-506": "Todas las columnas de las pestañas copiadas quedan visibles, aunque estén ocultas en el archivo global.",
+    "TRA-507": "El detalle de compromisos («Detalle POA - PPO» o «Detalle PPO») son los registros de la subcuenta (columna SUBCUENTA) en la pestaña BASE del B2, en el mismo orden, solo con las columnas del detalle.",
+    "TRA-508": "Al final del detalle de compromisos se agrega la fila TOTAL con la suma de TOTAL COMPROMETIDO, TOTAL PAGADO y PENDIENTE POR PAGAR (valores).",
     "TRA-505": "Cada subcuenta queda en su archivo «POA-PPO <subcuenta> <dd-mm-aa>» o «PPO <subcuenta> <dd-mm-aa>»; todos se entregan juntos en un ZIP.",
 }
 
 # Orden en que se aplican las reglas, para mostrarlas al usuario.
-APPLIED_RULES = ["EST-001", "EST-007", "TRA-501", "LIM-501", "LIM-503", "LIM-502", "TRA-502", "TRA-503", "TRA-506", "TRA-504", "TRA-505"]
+APPLIED_RULES = ["EST-001", "EST-007", "EST-002", "EST-003", "EST-005", "TRA-501", "LIM-501", "LIM-503", "LIM-502", "TRA-502", "TRA-503", "TRA-506", "TRA-507", "TRA-508", "TRA-504", "TRA-505"]
+
+# Detalle de compromisos (TRA-507): estructuras de EMPTY_SHEETS que se llenan con los registros
+# de la subcuenta en la pestaña BASE del B2, en el orden de BASE.
+DETAIL_SHEETS = ["DETAIL", "DETAIL_POA_PPO_2", "DETAIL_CRP_2019", "DETAIL_NO_SUBACCOUNT", "DETAIL_CRP"]
+
+# Columna de BASE de la que sale cada columna del detalle (encabezados sin saltos de línea ni
+# espacios dobles). «POA-PPO» sale de «POA-PPO (2)» y «TOTAL COMPROMETIDO - TOTAL CON CDP» de
+# «TOTAL COMPROMETIDO»: así coinciden los valores con los detalles de octubre de 2026.
+DETAIL_SOURCE_COLUMNS = {
+    "ITEM": "ITEM", "ID SOLICITUD": "ID SOLICITUD", "TERCERO": "TERCERO",
+    "IDENTIFICACION": "IDENTIFICACION", "CONTRATO": "CONTRATO", "AÑO CONTRATO": "AÑO CONTRATO",
+    "DDP (FIDUCOLDEX)": "DDP (FIDUCOLDEX)", "CDP (FCP 2018)": "CDP (FCP 2018)",
+    "Fecha CDP (FCP 2018)": "Fecha CDP (FCP 2018)", "CRP (FCP 2018)": "CRP (FCP 2018)",
+    "Fecha CRP (FCP 2018)": "Fecha CRP (FCP 2018)", "CDP (FCP 2019)": "CDP (FCP 2019)",
+    "Fecha CDP (FCP 2019)": "Fecha CDP (FCP 2019)", "CRP (FCP 2019)": "CRP (FCP 2019)",
+    "Fecha CRP (FCP 2019)": "Fecha CRP (FCP 2019)", "RESOLUCION": "RESOLUCION",
+    "SUBCUENTA": "SUBCUENTA", "ORIGEN RECURSOS": "ORIGEN RECURSOS",
+    "DETALLE OTROS RECURSOS": "DETALLE OTROS RECURSOS", "POA-PPO": "POA-PPO (2)",
+    "POA-PPO (2)": "POA-PPO (2)", "VIGENCIA RECURSOS": "VIGENCIA RECURSOS",
+    "LÍNEA DE ACCIÓN": "LÍNEA DE ACCIÓN", "ACTIVIDAD": "ACTIVIDAD", "META": "META",
+    CARBON_TAX_HEADER: CARBON_TAX_HEADER,
+    "TOTAL COMPROMETIDO - TOTAL CON CDP": "TOTAL COMPROMETIDO",
+    "TOTAL COMPROMETIDO": "TOTAL COMPROMETIDO", "TOTAL PAGADO": "TOTAL PAGADO",
+    "PENDIENTE POR PAGAR": "PENDIENTE POR PAGAR",
+}
+
+# Columnas del detalle que se suman en la fila TOTAL del final (TRA-508), con su formato.
+DETAIL_TOTAL_COLUMNS = [
+    "TOTAL COMPROMETIDO - TOTAL CON CDP", "TOTAL COMPROMETIDO", "TOTAL PAGADO", "PENDIENTE POR PAGAR",
+]
+DETAIL_TOTAL_LABEL = "TOTAL"
+DETAIL_AMOUNT_FORMAT = "#,##0.00"
+
+# Formato de las columnas de fechas del detalle (las que empiezan por «Fecha»).
+DETAIL_DATE_FORMAT = "dd/mm/yyyy"
 
 # Encabezados de las pestañas que todavía no tienen fuente (R12): la herramienta las crea
 # vacías, solo con estas filas, para que el usuario las complete. Tomados del ejemplo de octubre
@@ -237,10 +309,13 @@ EMPTY_SHEETS = {
 #   sheets: pestañas del archivo. Una pestaña de periodo es la copia de una pestaña de un archivo
 #     global: (nombre de la pestaña, periodo del archivo global, pestaña del archivo global).
 #     Una pestaña sin fuente se crea vacía: (nombre de la pestaña, None, estructura de EMPTY_SHEETS).
+#   base_subaccount: valor de SUBCUENTA en la pestaña BASE del B2 con que se filtra su detalle de
+#     compromisos (TRA-507). Sin él, el detalle se crea vacío.
 # Para agregar una subcuenta, se agrega aquí su entrada.
 SUBACCOUNTS = {
     "ANT (2)": {
         "prefix": "POA-PPO",
+        "base_subaccount": "AGENCIA NACIONAL DE TIERRAS (2)",
         "sheets": [
             ("POA 2019", "2019", "ANT2"),
             ("POA 2020", "2020", "ANT2"),
@@ -251,6 +326,7 @@ SUBACCOUNTS = {
     },
     "BID FACILIDAD": {
         "prefix": "POA-PPO",
+        "base_subaccount": "BID FACILIDAD",
         "sheets": [
             ("POA 2019", "2019", "BID FACILIDAD"),
             ("POA 2020", "2020", "BID FACILIDAD"),
@@ -261,6 +337,7 @@ SUBACCOUNTS = {
     },
     "BID PRESTAMO": {
         "prefix": "POA-PPO",
+        "base_subaccount": "BID PRESTAMO",
         "sheets": [
             ("POA 2019", "2019", "BID PRESTAMO"),
             ("POA 2020", "2020", "BID PRESTAMO"),
@@ -271,6 +348,7 @@ SUBACCOUNTS = {
     },
     "IMPLEMENTACION": {
         "prefix": "POA-PPO",
+        "base_subaccount": "IMPLEMENTACION",
         "sheets": [
             ("POA 2018", "2018", "IMPLEMENTACION"),
             ("POA 2019", "2019", "IMPLEMENTACION"),
@@ -282,6 +360,7 @@ SUBACCOUNTS = {
     },
     "PDET": {
         "prefix": "POA-PPO",
+        "base_subaccount": "PROGRAMAS DE DESARROLLO CON ENFOQUE TERRITORIAL -PDET",
         "sheets": [
             ("POA 2018", "2018", "PDET"),
             ("POA 2019", "2019", "PDET"),
@@ -295,6 +374,7 @@ SUBACCOUNTS = {
     },
     "PRIMERA INFANCIA ICBF": {
         "prefix": "POA-PPO",
+        "base_subaccount": "PRIMERA INFANCIA ICBF",
         "sheets": [
             ("POA 2018", "2018", "PRIMERA INFANCIA"),
             ("POA 2019", "2019", "PRIMERA INFANCIA"),
@@ -306,6 +386,7 @@ SUBACCOUNTS = {
     },
     "REINCORPORACION": {
         "prefix": "POA-PPO",
+        "base_subaccount": "REINCORPORACION",
         "sheets": [
             ("POA 2018", "2018", "REINCORPORACIÓN"),
             ("POA 2019", "2019", "REINCORPORACIÓN"),
@@ -317,6 +398,7 @@ SUBACCOUNTS = {
     },
     "SUSTITUCION": {
         "prefix": "POA-PPO",
+        "base_subaccount": "SUSTITUCION",
         "sheets": [
             ("POA 2018", "2018", "SUSTITUCION "),
             ("POA 2019", "2019", "SUSTITUCION"),
@@ -332,6 +414,7 @@ SUBACCOUNTS = {
     },
     "TEJIENDO PAZ - FUNCIONAMIENTO": {
         "prefix": "POA-PPO",
+        "base_subaccount": "TEJIENDO PAZ - FUNCIONAMIENTO",
         "sheets": [
             ("POA 2018", "2018", "FUNCIONAMIENTO"),
             ("POA 2019", "2019", "FUNCIONAMIENTO"),
@@ -343,6 +426,7 @@ SUBACCOUNTS = {
     },
     "ACCIONES COMUNITARIAS Y RESTAURATIVAS": {
         "prefix": "PPO",
+        "base_subaccount": "ACCIONES COMUNITARIAS Y RESTAURATIVAS -ARN",
         "sheets": [
             ("PPO 2025 - 2026", "2022-2030", "ACCIONES COMUNITARIAS Y RESTAUR"),
             ("Detalle PPO", None, "DETAIL"),
@@ -350,6 +434,7 @@ SUBACCOUNTS = {
     },
     "ADR": {
         "prefix": "PPO",
+        "base_subaccount": "AGENCIA DE DESARROLLO RURAL - ADR",
         "sheets": [
             ("PPO 2024 - 2027", "2022-2030", "ADR"),
             ("Detalle PPO", None, "DETAIL"),
@@ -358,6 +443,7 @@ SUBACCOUNTS = {
     },
     "ADS": {
         "prefix": "PPO",
+        "base_subaccount": "AMBIENTE Y DESARROLLO SOSTENIBLE",
         "sheets": [
             ("PPO 2021", "2021", "ADS"),
             ("PPO 2022 - 2028", "2022-2030", "ADS"),
@@ -372,6 +458,7 @@ SUBACCOUNTS = {
     },
     "AFD": {
         "prefix": "PPO",
+        "base_subaccount": "AFD",
         "sheets": [
             ("PPO 2022 - 2025", "2022-2030", "AFD"),
             ("Detalle PPO", None, "DETAIL"),
@@ -379,6 +466,7 @@ SUBACCOUNTS = {
     },
     "ATENCIÓN INTEGRAL DE LAS VICTIMAS": {
         "prefix": "PPO",
+        "base_subaccount": "ATENCION INTEGRAL DE LAS VICTIMAS",
         "sheets": [
             ("PPO 2024 - 2027", "2022-2030", "ATENCION INTEGRAL DE VICTIMAS"),
             ("Detalle PPO", None, "DETAIL"),
@@ -386,6 +474,7 @@ SUBACCOUNTS = {
     },
     "CATASTRO MULTIPROPOSITO": {
         "prefix": "PPO",
+        "base_subaccount": "CATASTRO MULTIPROPOSITO",
         "sheets": [
             ("PPO 2022 - 2026", "2022-2030", "CATASTRO"),
             ("Detalle PPO", None, "DETAIL"),
@@ -393,6 +482,7 @@ SUBACCOUNTS = {
     },
     "HERENCIA COLOMBIA": {
         "prefix": "PPO",
+        "base_subaccount": "HERENCIA COLOMBIA",
         "sheets": [
             ("PPO 2021", "2021", "HER COL"),
             ("PPO 2022 - 2028", "2022-2030", "HECO"),
@@ -401,6 +491,7 @@ SUBACCOUNTS = {
     },
     "KFW": {
         "prefix": "PPO",
+        "base_subaccount": "KFW",
         "sheets": [
             ("PPO 2021", "2021", "KFW"),
             ("PPO 2022 - 2026", "2022-2030", "KFW"),
@@ -415,6 +506,7 @@ SUBACCOUNTS = {
     },
     "MIN AGRICULTURA Y DESARROLLO RURAL": {
         "prefix": "PPO",
+        "base_subaccount": "MINISTERIO DE AGRICULTURA Y DESARROLLO RURAL",
         "sheets": [
             ("PPO 2024 - 2026", "2022-2030", "MINISTERIO DE AGRICULTURA Y DES"),
             ("Detalle PPO", None, "DETAIL"),
@@ -422,6 +514,7 @@ SUBACCOUNTS = {
     },
     "MINISTERIO DE TRABAJO": {
         "prefix": "PPO",
+        "base_subaccount": "MINISTERIO DE TRABAJO",
         "sheets": [
             ("PPO 2025 - 2026", "2022-2030", "MINISTERIO DE TRABAJO"),
             ("Detalle PPO", None, "DETAIL"),
@@ -429,6 +522,7 @@ SUBACCOUNTS = {
     },
     "NIÑEZ Y ADOLESCENCIA ICBF": {
         "prefix": "PPO",
+        "base_subaccount": "NIÑEZ Y ADOLESCENCIA ICBF",
         "sheets": [
             ("PPO 2021", "2021", "NIÑEZ Y ADOLESCENCIA"),
             ("PPO 2022 - 2026", "2022-2030", "NIÑEZ Y ADOLESCENCIA"),
@@ -437,6 +531,7 @@ SUBACCOUNTS = {
     },
     "SERVICIO SOCIAL PARA LA PAZ": {
         "prefix": "PPO",
+        "base_subaccount": "SERVICIO SOCIAL PARA LA PAZ",
         "sheets": [
             ("PPO 2024 - 2028", "2022-2030", "SERVICIO SOCIAL PARA LA PAZ"),
             ("Detalle PPO", None, "DETAIL"),
@@ -447,6 +542,7 @@ SUBACCOUNTS = {
     },
     "VISION AMAZONIA": {
         "prefix": "PPO",
+        "base_subaccount": "VISION AMAZONIA",
         "sheets": [
             ("PPO 2021", "2021", "VISION AMAZONIA"),
             ("PPO 2022 - 2026", "2022-2030", "VISION AMAZONIA"),
@@ -455,6 +551,7 @@ SUBACCOUNTS = {
     },
     "ZONA ZEII CATATUMBO - CATASTRO": {
         "prefix": "PPO",
+        "base_subaccount": "ZONA ZEII CATATUMBO - CATASTRO",
         "sheets": [
             ("PPO 2021 - 2025", "2021", "CATATUMBO - CATASTRO"),
             ("Detalle PPO", None, "DETAIL_NO_SUBACCOUNT"),

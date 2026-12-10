@@ -66,6 +66,15 @@ def test_repeated_header_and_data_without_header():
     assert any("EST-006" in p and "columna D" in p for p in problems)
 
 
+def test_data_without_header_is_ignored_when_configured():
+    # Cálculos auxiliares al final de la hoja, sin encabezado (columnas ER a EW del B2).
+    spec = InputSpec(**{**SPEC.__dict__, "ignore_unnamed_columns": True})
+    for fast_read in (False, True):
+        spec.fast_read = fast_read
+        result = read_file(make_xlsx([["Codigo", "Valor", None], ["1", 1, "dato"]]), spec)
+        assert result.problems == [] and list(result.data.columns[:2]) == ["Codigo", "Valor"]
+
+
 def test_repeated_extra_column_is_allowed_when_extra_columns_are():
     # Un encabezado repetido se tolera solo si es una columna que la etapa no usa.
     spec = InputSpec(**{**SPEC.__dict__, "allow_extra_columns": True})

@@ -124,7 +124,9 @@ def read_file(file: Any, spec: InputSpec, open_workbook: bool = True) -> ReadRes
         title = header[position] if position < len(header) else None
         title = clean_text(str(title)) if title is not None else ""
         if title == "":
-            if any(position < len(r) and not _empty_cell(r[position]) for r in data_rows):
+            if not spec.ignore_unnamed_columns and any(
+                position < len(r) and not _empty_cell(r[position]) for r in data_rows
+            ):
                 letter = get_column_letter(position + 1)
                 problems.append(f"[EST-006] {name}: la columna {letter} tiene datos pero no tiene encabezado.")
             continue

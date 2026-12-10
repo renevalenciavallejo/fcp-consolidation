@@ -1,7 +1,7 @@
 """Pruebas de la Etapa 5 - Ejecución de los PPO."""
 
 import zipfile
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
 
 import pytest
@@ -67,8 +67,39 @@ def global_files(names: dict[str, str] = GLOBAL_NAMES) -> list[BytesIO]:
     return [global_file(period, sheets.get(period, ["PDET"]), name) for period, name in names.items()]
 
 
-def run(files: list | None = None, parameters: dict | None = PARAMETERS):
-    return run_stage(stage_05_ppo_execution, {"ppo_global": files or global_files()}, parameters=parameters)
+PDET_BASE = "PROGRAMAS DE DESARROLLO CON ENFOQUE TERRITORIAL -PDET"
+
+
+def b2_file(rows: list[dict] | None = None, drop: str | None = None) -> BytesIO:
+    """Archivo B2 con la pestaña BASE: las columnas declaradas, una columna que no se usa, una
+    columna sin encabezado con datos (cálculos auxiliares) y los registros de `rows`."""
+    if rows is None:
+        rows = [
+            {"ITEM": 2, "TERCERO": "Tercero dos", "SUBCUENTA": PDET_BASE, "POA-PPO (2)": "PPO 2022",
+             "Fecha CDP (FCP 2019)": datetime(2026, 3, 4), "TOTAL COMPROMETIDO": 100.5,
+             "TOTAL PAGADO": 40, "PENDIENTE POR PAGAR": 60.5},
+            {"ITEM": 1, "TERCERO": "Tercero uno", "SUBCUENTA": "JUSTICIA ESPECIAL PARA LA PAZ",
+             "TOTAL COMPROMETIDO": 7},
+            {"ITEM": 3, "TERCERO": "Tercero tres", "SUBCUENTA": " programas de desarrollo con enfoque territorial -pdet",
+             "TOTAL COMPROMETIDO": 10, "TOTAL PAGADO": 10, "PENDIENTE POR PAGAR": 0},
+        ]
+    columns = [c for c in config.INPUTS["b2_budget"]["columns"] if c != drop] + ["POA-PPO", None]
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "BASE"
+    sheet.append(columns)
+    for row in rows:
+        sheet.append([row.get(c) if c else "auxiliar" for c in columns])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    buffer.name = "B2_PPT0_REVISADA Oct-31-26.xlsx"
+    return buffer
+
+
+def run(files: list | None = None, parameters: dict | None = PARAMETERS, b2: BytesIO | None = None):
+    inputs = {"ppo_global": files or global_files(), "b2_budget": [b2 or b2_file()]}
+    return run_stage(stage_05_ppo_execution, inputs, parameters=parameters)
 
 
 def output_files(result) -> dict[str, Workbook]:
@@ -87,14 +118,16 @@ def test_stage_is_registered_after_stage_4():
     assert STAGES[3:5] == [stage_04_payment_detail, stage_05_ppo_execution]
 
 
-def test_global_files_are_the_only_input():
+def test_inputs_are_the_global_files_and_the_b2():
     # Los archivos de las subcuentas del mes anterior no se cargan: todo lo que aportaban
     # (pestañas, nombres, encabezados) se declara en la configuración.
     specs = input_specs(stage_05_ppo_execution)
-    assert [s.key for s in specs] == ["ppo_global"]
+    assert [s.key for s in specs] == ["ppo_global", "b2_budget"]
     spec = specs[0]
     assert spec.multiple and spec.required and spec.workbook
     assert list(spec.expected_files) == ["2018", "2019", "2020", "2021", "2022-2030"]
+    b2 = specs[1]
+    assert b2.required and b2.sheet == "BASE" and b2.fast_read and b2.ignore_unnamed_columns
 
 
 def test_each_global_file_is_recognized_by_its_name():
@@ -186,10 +219,45 @@ def test_sheet_missing_in_the_global_file_is_created_empty_and_reported():
 def test_sheets_without_source_are_created_with_their_headers():
     result = run()
     pdet = output_files(result)["POA-PPO PDET 31-10-26.xlsx"]
-    detail = pdet["Detalle POA - PPO"]
-    assert [c.value for c in detail[1]] == config.EMPTY_SHEETS["DETAIL"][0] and detail.max_row == 1
-    assert pdet["Detalle Pagos"]["A1"].value == "IDENTIFICACIÓN"
-    assert any(line.startswith("  Detalle POA - PPO") for line in result.notice)
+    payments = pdet["Detalle Pagos"]
+    assert [c.value for c in payments[1]] == config.EMPTY_SHEETS["PAYMENTS_PDET"][0] and payments.max_row == 1
+    assert any(line.startswith("  Detalle Pagos") for line in result.notice)
+
+
+def test_detail_comes_from_the_b2_base_sheet():
+    result = run()
+    detail = output_files(result)["POA-PPO PDET 31-10-26.xlsx"]["Detalle POA - PPO"]
+    headers = [" ".join(str(c.value).split()) for c in detail[1]]
+    column = {header: position + 1 for position, header in enumerate(headers)}
+    # Solo los registros de PDET (sin distinguir mayúsculas ni espacios), en el orden de BASE,
+    # justo debajo de los encabezados, y la fila TOTAL con las sumas.
+    assert [detail.cell(row, 1).value for row in range(2, 5)] == [2, 3, "TOTAL"]
+    assert detail.cell(2, column["TERCERO"]).value == "Tercero dos"
+    assert detail.cell(2, column["POA-PPO"]).value == "PPO 2022"  # Sale de «POA-PPO (2)»
+    date_cell = detail.cell(2, column["Fecha CDP (FCP 2019)"])
+    assert date_cell.value == datetime(2026, 3, 4) and date_cell.number_format == config.DETAIL_DATE_FORMAT
+    total = column["TOTAL COMPROMETIDO - TOTAL CON CDP"]
+    assert detail.cell(4, total).value == 110.5 and detail.cell(4, total).font.b
+    assert detail.cell(4, column["TOTAL PAGADO"]).value == 50
+    assert detail.cell(4, column["PENDIENTE POR PAGAR"]).value == 60.5
+    assert detail.max_row == 4
+    assert any(t.rule == "TRA-507" and "2 registros" in t.detail for t in result.audit.transformations)
+    assert any(t.rule == "TRA-508" for t in result.audit.transformations)
+    assert any("JUSTICIA ESPECIAL PARA LA PAZ (1)" in line for line in result.audit.step_lines())
+
+
+def test_detail_without_records_is_created_empty_and_reported():
+    result = run()
+    detail = output_files(result)["PPO ADR 31-10-26.xlsx"]["Detalle PPO"]
+    assert detail.max_row == 1
+    assert any("Detalle PPO: creada vacía, la pestaña BASE no tiene registros" in line for line in result.audit.step_lines())
+    assert any(line.startswith("  Detalle PPO") for line in result.notice)
+
+
+def test_stops_if_the_b2_lacks_a_column():
+    with pytest.raises(StageError) as error:
+        run(b2=b2_file(drop="TOTAL PAGADO"))
+    assert any("EST-003" in p and "TOTAL PAGADO" in p for p in error.value.problems)
 
 
 def test_configuration_is_consistent():
@@ -202,6 +270,9 @@ def test_configuration_is_consistent():
             assert len(title) <= 31 and title == title.strip(), (subaccount, title)
             if period is None:
                 assert source in config.EMPTY_SHEETS, (subaccount, title)
+                if source in config.DETAIL_SHEETS:
+                    headers = [" ".join(h.split()) for h in config.EMPTY_SHEETS[source][0]]
+                    assert all(h in config.DETAIL_SOURCE_COLUMNS for h in headers), (subaccount, title)
             else:
                 assert period in periods, (subaccount, title)
 
