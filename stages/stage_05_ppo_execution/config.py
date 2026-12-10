@@ -65,6 +65,17 @@ PREPARED_BY_LABEL = r"(Elabor[oó]\s*:\s*)"
 TOTAL_ROW_LABEL = r"\s*TOTAL"
 TOTAL_ROW_COLUMNS = 3   # Columnas A a C
 
+# Fila con que termina el detalle de apropiación («TOTAL RECURSOS APROPIACIÓN»; en 2018, «TOTAL
+# RECURSOS ASIGNADOS»), en las columnas A a C. Debajo, el global trae una validación (total del
+# detalle menos recursos asignados) que no se copia (LIM-503).
+CONTROL_ROW_LABEL = r"\s*TOTAL\s+RECURSOS"
+
+# Una validación con valor absoluto menor que este se considera 0 (diferencias de redondeo).
+CONTROL_TOLERANCE = 1
+
+# Ancho que toma una columna oculta con ancho 0 al mostrarla (TRA-506); con ancho 0 seguiría sin verse.
+SHOWN_COLUMN_WIDTH = 13
+
 # Los valores negativos más cercanos a 0 que este límite (centavos) se escriben como 0.
 NEGATIVE_CENTS_LIMIT = -1
 
@@ -75,15 +86,17 @@ EMPTY_SHEET_HEADER = {"bold": True, "fill": "D9D9D9", "width": 18}
 RULES = {
     "TRA-501": "Cada pestaña de periodo de una subcuenta es la copia de la pestaña de la subcuenta en el archivo global del periodo: solo valores, con su formato.",
     "LIM-501": "Las sumas sueltas a la derecha de la tabla no se copian.",
+    "LIM-503": "La validación debajo de «TOTAL RECURSOS APROPIACIÓN» (total del detalle menos recursos asignados) no se copia; si no es 0, el log y el aviso final la muestran para revisarla.",
     "LIM-502": "Los valores negativos de centavos (entre -1 y 0) se escriben como 0.",
     "TRA-502": "La fecha de reporte de cada pestaña es la fecha de corte de los archivos globales.",
     "TRA-503": "En «Elaboró:» va el nombre que escribe el usuario al procesar.",
     "TRA-504": "Las pestañas sin fuente (no están en los archivos globales) se crean vacías, solo con sus encabezados, para completarlas a mano.",
+    "TRA-506": "Todas las columnas de las pestañas copiadas quedan visibles, aunque estén ocultas en el archivo global.",
     "TRA-505": "Cada subcuenta queda en su archivo «POA-PPO <subcuenta> <dd-mm-aa>» o «PPO <subcuenta> <dd-mm-aa>»; todos se entregan juntos en un ZIP.",
 }
 
 # Orden en que se aplican las reglas, para mostrarlas al usuario.
-APPLIED_RULES = ["EST-001", "EST-007", "TRA-501", "LIM-501", "LIM-502", "TRA-502", "TRA-503", "TRA-504", "TRA-505"]
+APPLIED_RULES = ["EST-001", "EST-007", "TRA-501", "LIM-501", "LIM-503", "LIM-502", "TRA-502", "TRA-503", "TRA-506", "TRA-504", "TRA-505"]
 
 # Encabezados de las pestañas que todavía no tienen fuente (R12): la herramienta las crea
 # vacías, solo con estas filas, para que el usuario las complete. Tomados del ejemplo de octubre

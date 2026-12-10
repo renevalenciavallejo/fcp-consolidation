@@ -22,6 +22,9 @@ from stages.stage_05_ppo_execution import config
 # Texto de las pestañas creadas vacías en el log; RESULT_NOTICE lo lee para avisar al usuario.
 EMPTY_SHEET_TEXT = "Pestaña «{title}» creada vacía en «{file}»: {reason}"
 EMPTY_SHEET_PATTERN = re.compile(r"Pestaña «(.+?)» creada vacía en «(.+?)»")
+# Texto de una validación distinta de 0 en el log; RESULT_NOTICE lo lee para avisar al usuario.
+CONTROL_TEXT = "«{file}» › {title}: validación {cell} sin copiar, da {value} (debería ser 0)"
+CONTROL_PATTERN = re.compile(r"«(.+?)» › (.+?): validación \S+ sin copiar, da (.+?) \(debería")
 
 
 def process(inputs: dict, audit: AuditLog, parameters: dict[str, str]) -> dict[str, Workbook]:
@@ -99,7 +102,7 @@ def period_sheet(
     file_name: str, cut_off: date, prepared_by: str, audit: AuditLog,
 ) -> None:
     """Pestaña de periodo: copia de la pestaña de la subcuenta en el archivo global. Reglas
-    TRA-501, LIM-501, LIM-502, TRA-502 y TRA-503. Si la pestaña global no existe, se crea vacía
+    TRA-501, LIM-501, LIM-503, LIM-502, TRA-502, TRA-503 y TRA-506. Si la pestaña global no existe, se crea vacía
     (TRA-504) para recordar que hay que conseguir su fuente."""
     source = find_sheet(source_file.workbook, source_name)
     if source is None:
@@ -114,6 +117,9 @@ def period_sheet(
     if table_column is None:
         table_column = last_column
         audit.note(f"{title}: no se encontró la fila de totales; se copian todas las columnas", ok=False)
+    control = control_cells(source, last_row, table_column)
+    if control is not None:
+        last_row = control[0]
     sheet = copy_sheet(source, workbook, title, last_row, table_column)
     audit.transformation("TRA-501", f"«{file_name}» › {title}: copia de «{source.title}» del archivo global {period}")
 
@@ -123,10 +129,30 @@ def period_sheet(
             "LIM-501",
             f"«{file_name}» › {title}: {omitted} celda{'s' if omitted > 1 else ''} a la derecha de la tabla sin copiar",
         )
+    if control is not None:
+        control_log(control[1], source_file.file_name, file_name, title, audit)
     changed = adjust_cells(sheet, source, source_file.file_name, cut_off, prepared_by, audit)
+    shown = show_hidden_columns(sheet)
+    if shown:
+        audit.transformation("TRA-506", f"«{file_name}» › {title}: {shown} columna{'s' if shown > 1 else ''} oculta{'s' if shown > 1 else ''} en el global, ahora visible{'s' if shown > 1 else ''}")
     extra = f" ({changed} celda{'s' if changed != 1 else ''} ajustada{'s' if changed != 1 else ''})" if changed else ""
     loose = f", {omitted} suma{'s' if omitted != 1 else ''} suelta{'s' if omitted != 1 else ''} sin copiar" if omitted else ""
-    audit.note(f"{title} ← {period} › «{source.title}»{loose}{extra}")
+    hidden = f", {shown} columna{'s' if shown != 1 else ''} oculta{'s' if shown != 1 else ''} visible{'s' if shown != 1 else ''}" if shown else ""
+    audit.note(f"{title} ← {period} › «{source.title}»{loose}{hidden}{extra}")
+
+
+def show_hidden_columns(sheet: Worksheet) -> int:
+    """Muestra las columnas ocultas en el global (TRA-506) y devuelve cuántas eran. Una columna
+    con ancho 0 tampoco se ve, así que se cuenta como oculta y toma un ancho visible."""
+    shown = 0
+    for dimension in sheet.column_dimensions.values():
+        zero_width = dimension.width is not None and dimension.width < 1
+        if dimension.hidden or zero_width:
+            dimension.hidden = False
+            if zero_width:
+                dimension.width = config.SHOWN_COLUMN_WIDTH
+            shown += 1
+    return shown
 
 
 def used_area(sheet: Worksheet) -> tuple[int, int]:
@@ -170,6 +196,39 @@ def loose_cells(sheet: Worksheet, last_row: int, table_column: int, last_column:
         for cell in row
         if cell.value is not None and cell.value != ""
     )
+
+
+def control_cells(sheet: Worksheet, last_row: int, table_column: int) -> tuple[int, list] | None:
+    """Validación debajo de la última fila «TOTAL RECURSOS…» (LIM-503): devuelve esa fila, hasta
+    donde se copia, y las celdas de debajo. None si no hay esa fila o si debajo hay algún texto
+    (entonces no es solo la validación y se copia todo)."""
+    label_row = None
+    for row in sheet.iter_rows(min_row=1, max_row=last_row, max_col=config.TOTAL_ROW_COLUMNS):
+        if any(isinstance(cell.value, str) and re.match(config.CONTROL_ROW_LABEL, cell.value, re.IGNORECASE) for cell in row):
+            label_row = row[0].row
+    if label_row is None or label_row == last_row:
+        return None
+    cells = [
+        cell
+        for row in sheet.iter_rows(min_row=label_row + 1, max_row=last_row, max_col=table_column)
+        for cell in row
+        if cell.value is not None and cell.value != ""
+    ]
+    if any(not isinstance(cell.value, (int, float)) for cell in cells):
+        return None
+    return label_row, cells
+
+
+def control_log(cells: list, source_file: str, file_name: str, title: str, audit: AuditLog) -> None:
+    """Registra cada validación sin copiar (LIM-503) y marca con ✗ las que no dan 0, porque
+    indican que el detalle de apropiación no cuadra con los recursos asignados."""
+    for cell in cells:
+        if abs(cell.value) < config.CONTROL_TOLERANCE:
+            audit.transformation("LIM-503", f"«{file_name}» › {title}: validación {cell.coordinate} sin copiar, da 0")
+            continue
+        value = f"{cell.value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+        audit.transformation("LIM-503", CONTROL_TEXT.format(file=file_name, title=title, cell=cell.coordinate, value=value))
+        audit.note(f"{title}: la validación del detalle de apropiación ({cell.coordinate} de «{source_file}») da {value}, debería ser 0", ok=False)
 
 
 def adjust_cells(
@@ -228,4 +287,9 @@ def result_notice(audit: AuditLog) -> list[str]:
         for title, names in empty.items():
             where = names[0] if len(names) == 1 else f"{len(names)} archivos"
             lines.append(f"  {title}: {where}")
+    controls = [CONTROL_PATTERN.match(t.detail) for t in audit.transformations if t.rule == "LIM-503"]
+    controls = [match for match in controls if match]
+    if controls:
+        lines.append("Validaciones del detalle de apropiación distintas de 0 (revise el detalle en el global):")
+        lines.extend(f"  {match.group(1)} › {match.group(2)}: {match.group(3)}" for match in controls)
     return lines

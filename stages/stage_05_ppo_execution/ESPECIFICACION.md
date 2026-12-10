@@ -41,13 +41,15 @@ Nombre de quien elabora los archivos. Obligatorio; se propone el último valor u
 | EST-007 | Deben estar los 5 archivos globales, uno por periodo |
 | TRA-501 | Cada pestaña de periodo de una subcuenta es la copia de la pestaña de la subcuenta en el archivo global del periodo: solo valores (sin fórmulas), con su formato (fuentes, rellenos, bordes, celdas combinadas, anchos y altos) |
 | LIM-501 | Las sumas sueltas a la derecha de la tabla no se copian. La tabla termina en la última columna con encabezado de texto encima de la primera fila «TOTAL» (columnas A a C) |
+| LIM-503 | Debajo de la última fila «TOTAL RECURSOS APROPIACIÓN» (en 2018, «TOTAL RECURSOS ASIGNADOS») el global trae una validación: el total del detalle de apropiación menos los recursos asignados (por ejemplo `=D95-AL28`). No se copia. Si no da 0 (valor absoluto de 1 o más), el log la marca con ✗ y el aviso final la lista, porque el detalle no cuadra con los recursos asignados. Si debajo de esa fila hay algún texto, se copia todo |
 | LIM-502 | Los valores negativos de centavos (entre -1 y 0) se escriben como 0 |
 | TRA-502 | La fecha del rótulo «Fecha de reporte» es la fecha de corte de los archivos globales (se conserva el rótulo y el separador) |
 | TRA-503 | En «Elaboró:» va el nombre que escribe el usuario |
+| TRA-506 | Todas las columnas de las pestañas copiadas quedan visibles, aunque estén ocultas en el archivo global (una columna con ancho 0 toma un ancho visible). Las filas ocultas se conservan como en el global |
 | TRA-504 | Las pestañas sin fuente se crean vacías, solo con sus encabezados (`EMPTY_SHEETS`). Si un archivo global no tiene la pestaña de una subcuenta (por ejemplo, PRIMERA INFANCIA en 2020), la pestaña se crea vacía y el log lo indica con ✗, para conseguir su fuente |
 | TRA-505 | Cada subcuenta queda en su archivo «POA-PPO <subcuenta> <dd-mm-aa>.xlsx» o «PPO <subcuenta> <dd-mm-aa>.xlsx» (fecha de corte); todos se entregan juntos en un ZIP |
 
-Cada valor ajustado (LIM-502, TRA-502, TRA-503) queda en *Acciones* con el archivo global, la fila y la celda (`pestaña!columna`).
+Las columnas mostradas (TRA-506) se cuentan por pestaña en el log. Cada valor ajustado (LIM-502, TRA-502, TRA-503) queda en *Acciones* con el archivo global, la fila y la celda (`pestaña!columna`).
 
 ## Archivo de salida
 
@@ -55,6 +57,7 @@ Un ZIP (`ppo_execution_E05_procesado.zip`) con un archivo por subcuenta de `SUBA
 
 ## Tareas manuales del usuario
 
+- Revisar en el global el detalle de apropiación de las pestañas cuya validación no da 0 (LIM-503; el aviso final las lista).
 - Completar las pestañas creadas vacías (detalle de compromisos, detalle de pagos y pestañas propias de algunas subcuentas) mientras se define su fuente.
 - Conseguir la fuente de las pestañas que faltan en los globales (el log las marca con ✗).
 - Revisar en el log los valores ajustados.

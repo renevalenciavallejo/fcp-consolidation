@@ -34,6 +34,10 @@ SUBACCOUNT_ROWS = [
     ["TOTAL", 100, -0.16, 100.16, 999],
     [],
     ["Elaboró:  Otra persona"],
+    [],
+    ["DETALLE DE APROPIACIÓN DE RECURSOS"],
+    ["TOTAL RECURSOS APROPIACIÓN", None, 100],
+    [None, None, 0.37],  # Validación: total del detalle menos recursos asignados (LIM-503)
 ]
 
 
@@ -48,6 +52,8 @@ def global_file(period: str, sheets: list[str], name: str | None = None) -> Byte
         sheet.merge_cells("A1:C1")
         sheet["A2"].font = Font(bold=True)
         sheet.column_dimensions["A"].width = 30
+        sheet.column_dimensions["B"].hidden = True
+        sheet.column_dimensions["C"].width = 0.5  # Casi 0: openpyxl no guarda el ancho 0
     buffer = BytesIO()
     workbook.save(buffer)
     buffer.seek(0)
@@ -198,3 +204,35 @@ def test_configuration_is_consistent():
                 assert source in config.EMPTY_SHEETS, (subaccount, title)
             else:
                 assert period in periods, (subaccount, title)
+
+
+def test_hidden_columns_of_the_global_sheet_are_shown():
+    result = run()
+    sheet = output_files(result)["POA-PPO PDET 31-10-26.xlsx"]["POA 2019"]
+    assert not sheet.column_dimensions["B"].hidden
+    assert sheet.column_dimensions["C"].width == config.SHOWN_COLUMN_WIDTH
+    assert any(t.rule == "TRA-506" and "POA 2019: 2 columnas" in t.detail for t in result.audit.transformations)
+
+
+def test_control_below_the_appropriation_total_is_not_copied():
+    result = run()
+    sheet = output_files(result)["POA-PPO PDET 31-10-26.xlsx"]["POA 2019"]
+    assert sheet.max_row == 9 and sheet["A9"].value == "TOTAL RECURSOS APROPIACIÓN"
+    assert any(t.rule == "LIM-503" and "POA 2019: validación C10 sin copiar, da 0" in t.detail for t in result.audit.transformations)
+    assert not any(line.startswith("Validaciones") for line in result.notice)
+
+
+def test_control_different_from_0_is_reported():
+    files = global_files()
+    files[1] = global_file("2019", ["PDET"])
+    workbook = load_workbook(files[1])
+    workbook["PDET"]["C10"] = -1500.5
+    buffer = BytesIO()
+    workbook.save(buffer)
+    buffer.seek(0)
+    buffer.name = GLOBAL_NAMES["2019"]
+    files[1] = buffer
+    result = run(files)
+    assert output_files(result)["POA-PPO PDET 31-10-26.xlsx"]["POA 2019"].max_row == 9
+    assert "  POA-PPO PDET 31-10-26.xlsx › POA 2019: -1.500,50" in result.notice
+    assert any("✗" in line and "POA 2019: la validación" in line for line in result.audit.step_lines())
