@@ -52,7 +52,7 @@ Nombre de quien elabora los archivos. Obligatorio; se propone el último valor u
 | --- | --- |
 | EST-001 | Cada archivo debe abrir como `.xlsx` |
 | EST-007 | Deben estar los 5 archivos globales, uno por periodo |
-| TRA-501 | Cada pestaña de periodo de una subcuenta es la copia de la pestaña de la subcuenta en el archivo global del periodo: solo valores (sin fórmulas), con su formato (fuentes, rellenos, bordes, celdas combinadas, anchos y altos) |
+| TRA-501 | Cada pestaña de periodo de una subcuenta es la copia de la pestaña de la subcuenta en el archivo global del periodo: solo valores (sin fórmulas), con su formato (fuentes, rellenos, bordes, celdas combinadas, anchos y altos) y la paleta de colores (tema) del global, para que los tonos no cambien. Quedan inmovilizadas las mismas filas y columnas del global (casi siempre 6 filas y 2 columnas) y la pestaña abre desde el principio, sin importar hasta dónde se había desplazado el global al guardarlo |
 | LIM-501 | Las sumas sueltas a la derecha de la tabla no se copian. La tabla termina en la última columna con encabezado de texto encima de la primera fila «TOTAL» (columnas A a C) |
 | LIM-503 | Debajo de la última fila «TOTAL RECURSOS APROPIACIÓN» (en 2018, «TOTAL RECURSOS ASIGNADOS») el global trae una validación: el total del detalle de apropiación menos los recursos asignados (por ejemplo `=D95-AL28`). No se copia. Si no da 0 (valor absoluto de 1 o más), el log la marca con ✗ y el aviso final la lista, porque el detalle no cuadra con los recursos asignados. Si debajo de esa fila hay algún texto, se copia todo |
 | LIM-502 | Los valores negativos de centavos (entre -1 y 0) se escriben como 0 |

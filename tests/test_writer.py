@@ -1,11 +1,15 @@
+import zipfile
 from io import BytesIO
 
 import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.styles.colors import Color
+from openpyxl.xml.constants import ARC_THEME
+from openpyxl.writer.theme import theme_xml
 
-from core.writer import ExcelFormula, build_output, capture_style
+from core.writer import ExcelFormula, build_output, capture_style, copy_sheet
 
 
 def test_formula_references_are_resolved_by_column_name():
@@ -64,3 +68,43 @@ def test_original_appearance_is_kept():
 def test_without_original_appearance_headers_are_bold():
     sheet = load_workbook(BytesIO(build_output(pd.DataFrame({"A": [1]}), []))).active
     assert sheet.title == "Datos" and sheet["A1"].font.b
+
+
+def test_copied_sheet_keeps_the_theme_colors_of_its_workbook():
+    # Un color del tema es una posición en la paleta del libro: sin la misma paleta, cambia el tono.
+    source = Workbook()
+    source.loaded_theme = theme_xml.replace("4F81BD", "4472C4").encode()
+    source.active["A1"] = "Título"
+    source.active["A1"].fill = PatternFill("solid", fgColor=Color(theme=4, tint=-0.25))
+    target = Workbook()
+    copy_sheet(source.active, target, "Copia", 1, 1)
+    buffer = BytesIO()
+    target.save(buffer)
+
+    with zipfile.ZipFile(buffer) as archive:
+        theme = archive.read(ARC_THEME)
+    assert b"4472C4" in theme and b"4F81BD" not in theme
+    color = load_workbook(buffer)["Copia"]["A1"].fill.fgColor
+    assert (color.theme, color.tint) == (4, -0.25)
+
+
+def test_copied_sheet_freezes_the_same_rows_and_columns_even_if_it_was_scrolled():
+    source = Workbook()
+    sheet = source.active
+    sheet["A1"] = "Título"
+    sheet.freeze_panes = "C7"
+    # Así queda guardada en Excel una hoja con 2 columnas y 6 filas inmovilizadas y desplazada.
+    sheet.sheet_view.pane.topLeftCell = "CE36"
+    target = copy_sheet(sheet, Workbook(), "Copia", 10, 5)
+    pane = target.sheet_view.pane
+    assert (pane.xSplit, pane.ySplit, pane.topLeftCell, pane.state) == (2, 6, "C7", "frozen")
+
+    sheet.freeze_panes = None
+    assert copy_sheet(sheet, Workbook(), "Copia", 10, 5).freeze_panes is None
+
+
+def test_copied_sheet_freezes_only_rows():
+    sheet = Workbook().active
+    sheet.freeze_panes = "A7"
+    sheet.sheet_view.pane.topLeftCell = "A40"
+    assert copy_sheet(sheet, Workbook(), "Copia", 10, 5).freeze_panes == "A7"
