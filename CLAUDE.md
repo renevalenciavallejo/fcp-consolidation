@@ -23,6 +23,7 @@ uv run pytest                             # Todas las pruebas
 uv run pytest tests/test_cleaning.py      # Un archivo
 uv run pytest tests/test_cleaning.py::test_parse_number   # Una prueba
 uv run python cli.py --stage 1 --input area_reports "ruta/a.xlsx" "ruta/b.xlsx"
+uv run compare_files.py "ruta/original.xlsx" "ruta/nuevo.xlsx"   # Compara los valores de dos archivos (script independiente, sin core)
 ```
 
 ## 1. Propósito
@@ -89,6 +90,7 @@ Tres capas, con dependencias en un solo sentido: `interfaces → core/stages`.
 ```
 fcp-consolidation/
 ├── app.py / cli.py            # Interfaces
+├── compare_files.py           # Utilidad aparte e independiente (no importa core; dependencias en su encabezado PEP 723): compara los valores de dos .xlsx
 ├── .streamlit/config.toml     # Configuración local de Streamlit (ver 9.2)
 ├── start_windows.bat / start_mac.command   # Doble clic para iniciar
 ├── README.md / CHANGELOG.md

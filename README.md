@@ -162,6 +162,25 @@ uv run streamlit run app.py   # Abrir la interfaz
 uv run pytest                 # Ejecutar las pruebas
 ```
 
+### Comparar los valores de dos archivos
+
+`compare_files.py` compara dos archivos `.xlsx` (solo los valores, sin estilos) e indica la hoja y la celda de cada diferencia. Las muestra en pantalla y las guarda todas en `output/<nombre del nuevo>_diferencias.xlsx`. No modifica los archivos comparados.
+
+```
+uv run compare_files.py "ruta/original.xlsx" "ruta/nuevo.xlsx"
+```
+
+El script funciona solo: se puede copiar a cualquier carpeta (por ejemplo, Descargas) y ejecutar desde allí con el mismo comando, sin el resto de la herramienta. uv instala la primera vez las librerías que necesita. Debe ser `uv run compare_files.py`, sin `python`; con `python` fuera de la carpeta de la herramienta aparece el error «No module named 'python_calamine'». El detalle se guarda en una carpeta `output` junto al script.
+
+Opciones:
+
+- `--tolerance 0.01`: ignora las diferencias entre números de hasta ese valor.
+- `--sheet "Nombre original=Nombre nuevo"`: compara dos hojas que tienen nombres distintos. Se puede repetir.
+- `--by-position`: compara la fila 1 con la 1, la 2 con la 2, etc. Sin esta opción, una fila que falta o sobra se informa una vez y no descuadra las siguientes.
+- `--max 500`: cantidad de diferencias que se muestran en pantalla (100 si no se indica).
+
+Las columnas se comparan siempre por su posición: si se inserta una columna, las que siguen aparecen como distintas.
+
 ### Generar el paquete para distribuir
 
 La herramienta se entrega como un archivo `.zip` con la carpeta completa. Se genera con `git archive`, que incluye **solo los archivos guardados en git**: deja fuera `output/`, `tests/cases/`, los `.xlsx` y `.venv/`, así que ningún dato real sale en el paquete. No comprima la carpeta a mano, porque arrastraría esos archivos.
