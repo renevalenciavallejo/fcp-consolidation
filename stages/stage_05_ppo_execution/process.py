@@ -48,6 +48,7 @@ def process(inputs: dict, audit: AuditLog, parameters: dict[str, str]) -> dict[s
         audit.step(f"Generando «{name}»")
         workbook = Workbook()
         workbook.remove(workbook.active)  # Se quita la hoja vacía con que nace el libro
+        blank = config.BLANK_CELLS.get(subaccount, {})
         for title, period, source in settings["sheets"]:
             if period is None and source in config.DETAIL_SHEETS and settings.get("base_subaccount"):
                 base = settings["base_subaccount"]
@@ -55,7 +56,10 @@ def process(inputs: dict, audit: AuditLog, parameters: dict[str, str]) -> dict[s
             elif period is None:
                 empty_sheet(workbook, title, source, name, audit)
             else:
-                period_sheet(workbook, title, global_files[period], period, source, name, cut_off, parameters["prepared_by"], audit)
+                period_sheet(
+                    workbook, title, global_files[period], period, source, name, cut_off,
+                    parameters["prepared_by"], audit, blank.get(title, []),
+                )
         outputs[name] = workbook
     audit.transformation("TRA-505", f"{len(outputs)} archivos de subcuentas, entregados juntos en un ZIP")
     return outputs
@@ -110,10 +114,10 @@ def find_sheet(workbook: Workbook, name: str) -> Worksheet | None:
 
 def period_sheet(
     workbook: Workbook, title: str, source_file: WorkbookFile, period: str, source_name: str,
-    file_name: str, cut_off: date, prepared_by: str, audit: AuditLog,
+    file_name: str, cut_off: date, prepared_by: str, audit: AuditLog, blank: list[str] | None = None,
 ) -> None:
     """Pestaña de periodo: copia de la pestaña de la subcuenta en el archivo global. Reglas
-    TRA-501, LIM-501, LIM-503, LIM-502, TRA-502, TRA-503 y TRA-506. Si la pestaña global no existe, se crea vacía
+    TRA-501, LIM-501, LIM-503, LIM-504 (celdas de `blank`), LIM-502, TRA-502, TRA-503 y TRA-506. Si la pestaña global no existe, se crea vacía
     (TRA-504) para recordar que hay que conseguir su fuente."""
     source = find_sheet(source_file.workbook, source_name)
     if source is None:
@@ -142,7 +146,9 @@ def period_sheet(
         )
     if control is not None:
         control_log(control[1], source_file.file_name, file_name, title, audit)
-    changed = adjust_cells(sheet, source, source_file.file_name, cut_off, prepared_by, audit)
+    # Antes de los ajustes, para que una fecha de reporte que se vacía no se actualice primero.
+    changed = blank_cells(sheet, blank or [], source, source_file.file_name, audit)
+    changed += adjust_cells(sheet, source, source_file.file_name, cut_off, prepared_by, audit)
     shown = show_hidden_columns(sheet)
     if shown:
         audit.transformation("TRA-506", f"«{file_name}» › {title}: {shown} columna{'s' if shown > 1 else ''} oculta{'s' if shown > 1 else ''} en el global, ahora visible{'s' if shown > 1 else ''}")
@@ -240,6 +246,19 @@ def control_log(cells: list, source_file: str, file_name: str, title: str, audit
         value = f"{cell.value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
         audit.transformation("LIM-503", CONTROL_TEXT.format(file=file_name, title=title, cell=cell.coordinate, value=value))
         audit.note(f"{title}: la validación del detalle de apropiación ({cell.coordinate} de «{source_file}») da {value}, debería ser 0", ok=False)
+
+
+def blank_cells(sheet: Worksheet, cells: list[str], source: Worksheet, source_file: str, audit: AuditLog) -> int:
+    """Deja en blanco las celdas de BLANK_CELLS (LIM-504), cada una registrada en el log.
+    Devuelve cuántas tenían valor."""
+    changed = 0
+    for coordinate in cells:
+        cell = sheet[coordinate]
+        if cell.value is not None:
+            audit.change(source_file, cell.row, f"{source.title}!{cell.column_letter}", cell.value, None, "LIM-504")
+            cell.value = None
+            changed += 1
+    return changed
 
 
 def adjust_cells(

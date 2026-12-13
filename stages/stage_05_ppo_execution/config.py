@@ -91,6 +91,14 @@ FILE_DATE_FORMAT = "%d-%m-%y"
 REPORT_DATE_LABEL = r"fecha\s+(de\s+)?reporte"
 REPORT_DATE_VALUE = r"\d{1,2}([/-])\d{1,2}\1\d{2,4}"
 
+# Celdas de las pestañas de periodo que se dejan en blanco (LIM-504): {subcuenta: {pestaña: [celdas]}}.
+# Son rótulos que el global arrastra de cortes anteriores y no cumplen ninguna función. Solo se
+# vacían las celdas listadas; los demás rótulos de fecha de reporte se actualizan (TRA-502).
+BLANK_CELLS = {
+    # Segunda «FECHA DE REPORTE : 31/05/2023», en R3 de la pestaña FUNCIONAMIENTO del global 2020.
+    "TEJIENDO PAZ - FUNCIONAMIENTO": {"POA 2020": ["R3"]},
+}
+
 # Rótulo de la firma de quien elabora («Elaboró:  Nombre»): se cambia el nombre que lo sigue.
 PREPARED_BY_LABEL = r"(Elabor[oó]\s*:\s*)"
 
@@ -123,6 +131,7 @@ RULES = {
     "LIM-501": "Las sumas sueltas a la derecha de la tabla no se copian.",
     "LIM-503": "La validación debajo de «TOTAL RECURSOS APROPIACIÓN» (total del detalle menos recursos asignados) no se copia; si no es 0, el log y el aviso final la muestran para revisarla.",
     "LIM-502": "Los valores negativos de centavos (entre -1 y 0) se escriben como 0.",
+    "LIM-504": "Algunas celdas que el archivo global arrastra de cortes anteriores y no cumplen ninguna función se dejan en blanco (por ejemplo, la segunda fecha de reporte, R3, de POA 2020 en TEJIENDO PAZ - FUNCIONAMIENTO).",
     "TRA-502": "La fecha de reporte de cada pestaña es la fecha de corte de los archivos globales.",
     "TRA-503": "En «Elaboró:» va el nombre que escribe el usuario al procesar.",
     "TRA-504": "Las pestañas sin fuente (no están en los archivos globales) se crean vacías, solo con sus encabezados, para completarlas a mano.",
@@ -133,7 +142,7 @@ RULES = {
 }
 
 # Orden en que se aplican las reglas, para mostrarlas al usuario.
-APPLIED_RULES = ["EST-001", "EST-007", "EST-002", "EST-003", "EST-005", "TRA-501", "LIM-501", "LIM-503", "LIM-502", "TRA-502", "TRA-503", "TRA-506", "TRA-507", "TRA-508", "TRA-504", "TRA-505"]
+APPLIED_RULES = ["EST-001", "EST-007", "EST-002", "EST-003", "EST-005", "TRA-501", "LIM-501", "LIM-503", "LIM-502", "LIM-504", "TRA-502", "TRA-503", "TRA-506", "TRA-507", "TRA-508", "TRA-504", "TRA-505"]
 
 # Detalle de compromisos (TRA-507): estructuras de EMPTY_SHEETS que se llenan con los registros
 # de la subcuenta en la pestaña BASE del B2, en el orden de BASE.

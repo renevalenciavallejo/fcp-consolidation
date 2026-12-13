@@ -200,6 +200,20 @@ def test_period_sheet_is_a_copy_of_the_global_sheet_with_adjustments():
     assert sheet["A6"].value == "Elaboró:  Persona de prueba"
 
 
+def test_configured_cells_are_left_blank(monkeypatch):
+    """La segunda fecha de reporte de TEJIENDO PAZ (R3 de POA 2020) queda en blanco (LIM-504);
+    aquí se prueba con D1 de POA 2019 de PDET, la fecha de reporte del global de prueba."""
+    monkeypatch.setattr(config, "BLANK_CELLS", {"PDET": {"POA 2019": ["D1"]}})
+    result = run()
+    files = output_files(result)
+    assert files["POA-PPO PDET 31-10-26.xlsx"]["POA 2019"]["D1"].value is None
+    # Las demás pestañas se ajustan como siempre (TRA-502).
+    assert files["POA-PPO PDET 31-10-26.xlsx"]["POA 2020"]["D1"].value == "FECHA DE REPORTE : 31/10/2026"
+    blanked = [c for c in result.audit.changes if c.rule == "LIM-504"]
+    assert len(blanked) == 1 and blanked[0].old_value == "FECHA DE REPORTE : 30/09/2026"
+    assert blanked[0].column == "PDET!D"
+
+
 def test_adjustments_are_in_the_log():
     result = run()
     rules = {change.rule for change in result.audit.changes}
@@ -275,6 +289,11 @@ def test_configuration_is_consistent():
                     assert all(h in config.DETAIL_SOURCE_COLUMNS for h in headers), (subaccount, title)
             else:
                 assert period in periods, (subaccount, title)
+    # Cada celda en blanco (LIM-504) es de una pestaña de periodo de una subcuenta que existe.
+    for subaccount, sheets in config.BLANK_CELLS.items():
+        periods_by_title = {title: period for title, period, _ in config.SUBACCOUNTS[subaccount]["sheets"]}
+        for title in sheets:
+            assert periods_by_title.get(title) is not None, (subaccount, title)
 
 
 def test_hidden_columns_of_the_global_sheet_are_shown():

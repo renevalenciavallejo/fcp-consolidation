@@ -56,6 +56,7 @@ Nombre de quien elabora los archivos. Obligatorio; se propone el último valor u
 | LIM-501 | Las sumas sueltas a la derecha de la tabla no se copian. La tabla termina en la última columna con encabezado de texto encima de la primera fila «TOTAL» (columnas A a C) |
 | LIM-503 | Debajo de la última fila «TOTAL RECURSOS APROPIACIÓN» (en 2018, «TOTAL RECURSOS ASIGNADOS») el global trae una validación: el total del detalle de apropiación menos los recursos asignados (por ejemplo `=D95-AL28`). No se copia. Si no da 0 (valor absoluto de 1 o más), el log la marca con ✗ y el aviso final la lista, porque el detalle no cuadra con los recursos asignados. Si debajo de esa fila hay algún texto, se copia todo |
 | LIM-502 | Los valores negativos de centavos (entre -1 y 0) se escriben como 0 |
+| LIM-504 | Las celdas de `BLANK_CELLS` (`config.py`, por subcuenta y pestaña) se dejan en blanco: rótulos que el global arrastra de cortes anteriores y no cumplen ninguna función. Hoy, solo R3 de POA 2020 en TEJIENDO PAZ - FUNCIONAMIENTO (la segunda «FECHA DE REPORTE : 31/05/2023» de la pestaña FUNCIONAMIENTO del global 2020). Se aplica antes de TRA-502, así que esa celda no se actualiza. Los demás rótulos de fecha repetidos de los globales (O8 de REINCORPORACIÓN y PRIMERA INFANCIA y S7 de SUSTITUCION en 2019; AG2 de SUSTITUCION en 2018) se siguen actualizando con TRA-502 |
 | TRA-502 | La fecha del rótulo «Fecha de reporte» es la fecha de corte de los archivos globales (se conserva el rótulo y el separador) |
 | TRA-503 | En «Elaboró:» va el nombre que escribe el usuario |
 | TRA-506 | Todas las columnas de las pestañas copiadas quedan visibles, aunque estén ocultas en el archivo global (una columna con ancho 0 toma un ancho visible). Las filas ocultas se conservan como en el global |
@@ -64,7 +65,7 @@ Nombre de quien elabora los archivos. Obligatorio; se propone el último valor u
 | TRA-504 | Las pestañas sin fuente se crean vacías, solo con sus encabezados (`EMPTY_SHEETS`). Si un archivo global no tiene la pestaña de una subcuenta (por ejemplo, PRIMERA INFANCIA en 2020), la pestaña se crea vacía y el log lo indica con ✗, para conseguir su fuente |
 | TRA-505 | Cada subcuenta queda en su archivo «POA-PPO <subcuenta> <dd-mm-aa>.xlsx» o «PPO <subcuenta> <dd-mm-aa>.xlsx» (fecha de corte); todos se entregan juntos en un ZIP |
 
-Las columnas mostradas (TRA-506) se cuentan por pestaña en el log. Cada valor ajustado (LIM-502, TRA-502, TRA-503) queda en *Acciones* con el archivo global, la fila y la celda (`pestaña!columna`).
+Las columnas mostradas (TRA-506) se cuentan por pestaña en el log. Cada valor ajustado (LIM-502, LIM-504, TRA-502, TRA-503) queda en *Acciones* con el archivo global, la fila y la celda (`pestaña!columna`).
 
 ## Archivo de salida
 
