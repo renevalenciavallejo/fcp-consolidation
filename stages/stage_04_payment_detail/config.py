@@ -91,6 +91,24 @@ INPUTS = {
             "PENDIENTE POR PAGAR": "currency",      # Columna AG
         },
     },
+    # Entradas contables del GL (regla VAL-402). Es opcional: sin ella se procesa el ETY sin esa
+    # validación. Las primeras filas son de título y su número cambia según la exportación (en
+    # el ejemplo, los encabezados están en la fila 6): se buscan los encabezados.
+    "accounting_entries": {
+        "label": "Entradas contables",
+        "multiple": False,
+        "required": False,
+        "sheet": None,          # None = primera hoja (el nombre no se valida)
+        "header_row": "auto",   # Primera fila que tenga todas las columnas declaradas
+        # Solo se exigen las columnas que se usan; las demás (unas 34) se aceptan.
+        "allow_extra_columns": True,
+        # El archivo es grande (unas 31.000 filas) y solo se consultan sus valores: lectura rápida.
+        "fast_read": True,
+        "columns": {
+            "Descripción Cuenta Alternativa": "text",   # Columna L
+            "Ref": "code",                               # Columna X: el comprobante
+        },
+    },
 }
 
 # Fuentes de recursos de la Ejecución presupuestal (regla VAL-401). Por cada registro del
@@ -110,6 +128,18 @@ SOURCES_SEPARATOR = ", "
 ALWAYS_INCLUDED_SOURCES = ["CLAUSULAS DE APREMIO"]
 # Máximo de contratos que se listan en el log de ejecución.
 MAX_CONTRACTS_IN_NOTE = 20
+
+# Multas de las Entradas contables (regla VAL-402). Cada registro del Detalle de pago cuyo
+# comprobante aparece en Ref en un registro de las Entradas contables con una de las
+# descripciones de PENALTY_DESCRIPTIONS se marca con PENALTY_MARK en una columna nueva, a la
+# derecha. Las descripciones se comparan sin mayúsculas, tildes ni espacios sobrantes, y los
+# comprobantes sin ceros a la izquierda ni el prefijo «656-».
+ENTRIES_REF_COLUMN = "Ref"
+ENTRIES_DESCRIPTION_COLUMN = "Descripción Cuenta Alternativa"
+PENALTY_DESCRIPTIONS = ["MULTAS Y MORA"]
+PENALTY_COLUMN = "MULTAS_ENTRADAS_CONTABLES"   # Columna nueva del archivo de salida
+PENALTY_MARK = "MULTAS Y MORA"                 # Texto de la celda cuando hay multa
+VOUCHER_COLUMN = "COMPROBANTE"                 # Columna del Detalle de pago que se busca en Ref
 
 # Formatos de número del archivo Detalle de pago (tal como están en Excel).
 ACCOUNTING_FORMAT = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)'   # Contabilidad con $
@@ -170,12 +200,17 @@ OUTPUT_LAYOUT = {
         "RANGO": {"width": 7.91, "align": "center"},
         # No es del Detalle de pago: solo se agrega si se carga la Ejecución presupuestal (VAL-401).
         "FUENTES_EJECUCION_PRESUPUESTAL": {"width": 40},
+        # Tampoco es del Detalle de pago: solo se agrega si se cargan las Entradas contables (VAL-402).
+        "MULTAS_ENTRADAS_CONTABLES": {"width": 20, "align": "center"},
     },
 }
 
 # Columnas de OUTPUT_LAYOUT que solo aparecen en el archivo de salida si se carga la entrada
 # opcional de la que salen (columna: entrada).
-OPTIONAL_COLUMNS = {"FUENTES_EJECUCION_PRESUPUESTAL": "budget_execution"}
+OPTIONAL_COLUMNS = {
+    "FUENTES_EJECUCION_PRESUPUESTAL": "budget_execution",
+    "MULTAS_ENTRADAS_CONTABLES": "accounting_entries",
+}
 
 # Columnas del reporte ETY que se copian, fila por fila y sin cambios, a la columna del
 # Detalle de pago indicada. Las demás columnas del Detalle de pago quedan vacías.
@@ -664,6 +699,14 @@ RULES = {
         "encuentre un solo registro (por ejemplo, «PGN, FONDO PAZ (CONVENIO 736-2022)»). La fuente CLAUSULAS "
         "DE APREMIO se incluye sin importar el PENDIENTE POR PAGAR. Si no se encuentra ninguno, la celda "
         "queda vacía"
+    ),
+    "VAL-402": (
+        "Si se cargan las Entradas contables (opcional), buscar el COMPROBANTE de cada registro en la "
+        "columna Ref de las entradas cuya Descripción Cuenta Alternativa es «MULTAS Y MORA» y, si "
+        "aparece, escribir «MULTAS Y MORA» en la columna nueva MULTAS_ENTRADAS_CONTABLES, a la derecha "
+        "(sin distinguir mayúsculas ni tildes en la descripción, ni ceros a la izquierda en el "
+        "comprobante). Si no aparece, la celda queda vacía. Los comprobantes con multa se listan en el "
+        "log para revisarlos"
     ),
 }
 

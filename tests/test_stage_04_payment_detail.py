@@ -26,6 +26,7 @@ from stages.stage_04_payment_detail.config import (
 )
 from stages.stage_04_payment_detail.process import (
     add_budget_sources,
+    add_penalties,
     add_prefix,
     as_number,
     assign_contract_by_concept,
@@ -128,7 +129,7 @@ def test_applied_rules():
     assert codes == [
         "EST-007", "EST-001", "EST-003", "EST-004", "EST-005", "EST-006", "EST-008", "TRA-401", "TRA-402", "TRA-405", "TRA-411",
         "TRA-415", "TRA-412", "TRA-414",
-        "TRA-407", "TRA-408", "TRA-406", "TRA-403", "TRA-404", "TRA-416", "TRA-413", "TRA-409", "TRA-410", "VAL-401",
+        "TRA-407", "TRA-408", "TRA-406", "TRA-403", "TRA-404", "TRA-416", "TRA-413", "TRA-409", "TRA-410", "VAL-401", "VAL-402",
     ]
 
 
@@ -788,3 +789,98 @@ def test_budget_sources_column_is_added_at_the_right():
                        parameters=WEEK)
     assert [c.value for c in output_sheet(result)[1]] == [*DETAIL_COLUMNS, "FUENTES_EJECUCION_PRESUPUESTAL"]
     assert result.output_file_name == "ETY_sept_E04_procesado.xlsx"
+
+
+# Columnas de las Entradas contables del ejemplo (A a Z), con las dos que se usan (L y X).
+ENTRIES_COLUMNS = [
+    "UN", "Nombre Negocio", "Asiento", "F Asnto", "Sec", "Nº Línea", "Contab", "Año", "Periodo",
+    "Cuenta", "Cuenta Alt", "Descripción Cuenta Alternativa", "Dpto", "UExpl", "Producto", "Cd Fnd",
+    "Cuenta Bancaria", "Subfideicomiso", "Terceros", "Identificación", "Nombre", "Proy", "Impte",
+    "Ref", "Descr Línea", "Más Info",
+]
+
+
+def entries_file(rows, columns=None, title_rows=5, name="ENTRADAS_CONTABLES_GL_CONTB-1.xlsx"):
+    """Entradas contables con `title_rows` filas de título antes de los encabezados; cada
+    registro es (Ref, Descripción Cuenta Alternativa)."""
+    columns = columns or ENTRIES_COLUMNS
+    records = []
+    for ref, description in rows:
+        record = dict.fromkeys(columns, "x")
+        record.update({"Ref": ref, "Descripción Cuenta Alternativa": description})
+        records.append([record.get(c) for c in columns])
+    return make_xlsx([columns, *records], sheet="sheet1", header_row=title_rows + 1, name=name)
+
+
+def test_accounting_entries_are_optional_and_column_is_omitted_without_them():
+    result = run(stage_3_output())
+    assert "MULTAS_ENTRADAS_CONTABLES" not in [c.value for c in output_sheet(result)[1]]
+    assert "No se cargaron las Entradas contables" in "\n".join(result.audit.step_lines())
+
+
+@pytest.mark.parametrize("title_rows", [0, 5, 9])
+def test_accounting_entries_headers_are_found_in_any_row(title_rows):
+    data = validate_input(stage_04_payment_detail, "accounting_entries",
+                          [entries_file([("00161172", "MULTAS Y MORA")], title_rows=title_rows)])
+    assert list(data["Ref"]) == ["00161172"]
+
+
+def test_accounting_entries_without_used_columns_are_rejected():
+    for missing in ("Ref", "Descripción Cuenta Alternativa"):
+        columns = [c for c in ENTRIES_COLUMNS if c != missing]
+        with pytest.raises(StageError) as error:
+            validate_input(stage_04_payment_detail, "accounting_entries", [entries_file([], columns)])
+        assert any("EST-003" in p for p in error.value.problems)
+
+
+def test_penalties_mark_vouchers_with_fines_and_mora():
+    audit = AuditLog(stage_rules(stage_04_payment_detail))
+    audit.step("Buscando las multas")
+    detail = pd.DataFrame({"COMPROBANTE": [
+        "656-00161172",   # «MULTAS Y MORA» con otras mayúsculas y espacios
+        "656-161173",     # Sin ceros a la izquierda; en Ref, con ceros
+        "656-00161174",   # Otra descripción de multas: no cuenta
+        "656-00161175",   # «MULTAS Y MORA» en otro comprobante: no está
+        None,
+    ]}, dtype=object)
+    detail["_source_file"], detail["_source_row"] = "ety.xlsx", [2, 3, 4, 5, 6]
+    entries = pd.DataFrame({
+        "Ref": ["00161172", "00161173", "00161174", "1322-2023", "00161175", None],
+        "Descripción Cuenta Alternativa": [
+            " multas y  Mora ", "MULTAS Y MORA", "MULTAS Y SANCIONES PROCESOS", "MULTAS Y MORA",
+            "APOYO ECONOMICO", "MULTAS Y MORA",
+        ],
+    }, dtype=object)
+    detail = add_penalties(detail, entries, audit)
+    assert list(detail["MULTAS_ENTRADAS_CONTABLES"]) == ["MULTAS Y MORA", "MULTAS Y MORA", None, None, None]
+    audit.finish_step()
+    lines = "\n".join(audit.step_lines())
+    assert "marcada en 2 de 5 registros (3 comprobantes con MULTAS Y MORA" in lines
+    assert "[VAL-402] 2 registros" in lines and "656-00161172, 656-161173" in lines
+    assert any(a.item.rule == "VAL-402" for a in audit.actions)
+
+
+def test_penalties_column_is_added_at_the_right():
+    ety = stage_3_output()
+    voucher = output_sheet(run(ety))["M2"].value   # COMPROBANTE del primer registro: 656-...
+    ety.seek(0)
+    entries = entries_file([(voucher.removeprefix("656-"), "MULTAS Y MORA")])
+    result = run_stage(stage_04_payment_detail,
+                       {"ety_processed": [ety], "accounting_entries": [entries]}, parameters=WEEK)
+    sheet = output_sheet(result)
+    assert [c.value for c in sheet[1]] == [*DETAIL_COLUMNS, "MULTAS_ENTRADAS_CONTABLES"]
+    assert sheet.cell(2, len(DETAIL_COLUMNS) + 1).value == "MULTAS Y MORA"
+    assert sheet.cell(3, len(DETAIL_COLUMNS) + 1).value is None
+    assert "encabezados en la fila 6" in "\n".join(result.audit.step_lines())
+
+
+def test_penalties_column_goes_after_budget_sources():
+    files = {
+        "ety_processed": [stage_3_output()],
+        "budget_execution": [budget_file([budget_row(1, 2026, "PGN", 10)])],
+        "accounting_entries": [entries_file([("1", "MULTAS Y MORA")])],
+    }
+    result = run_stage(stage_04_payment_detail, files, parameters=WEEK)
+    assert [c.value for c in output_sheet(result)[1]][-3:] == [
+        "RANGO", "FUENTES_EJECUCION_PRESUPUESTAL", "MULTAS_ENTRADAS_CONTABLES",
+    ]

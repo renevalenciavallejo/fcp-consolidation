@@ -34,6 +34,8 @@ from stages.stage_04_payment_detail.config import (
     CONTRACT_SEPARATORS,
     CONTRACT_WORD,
     CURRENT_PAC,
+    ENTRIES_DESCRIPTION_COLUMN,
+    ENTRIES_REF_COLUMN,
     VALIDITY_COLUMN,
     FIXED_VALUES,
     FORCED_CONTRACT_BY_CONCEPT,
@@ -57,9 +59,13 @@ from stages.stage_04_payment_detail.config import (
     MAX_SUBTRUSTS_IN_NOTE,
     NUMBER_COLUMNS,
     OUTPUT_LAYOUT,
+    PENALTY_COLUMN,
+    PENALTY_DESCRIPTIONS,
+    PENALTY_MARK,
     SUBTRUST_COLUMN,
     SUBTRUST_RELATIONS,
     VALUE_PREFIXES,
+    VOUCHER_COLUMN,
     WEEKLY_REPORT_COLUMN,
 )
 
@@ -98,6 +104,8 @@ def process(inputs: dict[str, pd.DataFrame], audit: AuditLog, parameters: dict[s
         add_formula(detail, formula, audit)
     audit.step("Buscando las fuentes de recursos en la Ejecución presupuestal")
     detail = add_budget_sources(detail, inputs["budget_execution"], audit)
+    audit.step("Buscando las multas en las Entradas contables")
+    detail = add_penalties(detail, inputs["accounting_entries"], audit)
     return detail
 
 
@@ -598,3 +606,59 @@ def _contract_key(value: object) -> str:
     (303, 303.0, «303» y «0303» son el mismo contrato) y sin mayúsculas si tiene letras."""
     text = normalize_code(value) or ""
     return str(int(text)) if text.isdigit() and text.isascii() else text.upper()
+
+
+def add_penalties(detail: pd.DataFrame, entries: pd.DataFrame, audit: AuditLog) -> pd.DataFrame:
+    """Columna que marca los comprobantes con multas en las Entradas contables. Regla VAL-402.
+
+    Las Entradas contables son opcionales: si no se cargaron, no se agrega la columna y el
+    log lo indica. Si se cargaron, cada registro cuyo COMPROBANTE aparece en Ref en una
+    entrada con «MULTAS Y MORA» (PENALTY_DESCRIPTIONS) lleva PENALTY_MARK en la columna
+    nueva; los demás quedan vacíos. Los comprobantes marcados se listan en el log con ✗.
+    """
+    if entries.empty:
+        audit.note("No se cargaron las Entradas contables: no se hace esta validación")
+        return detail
+    vouchers = penalty_vouchers(entries)
+    marked = [_voucher_key(voucher) in vouchers for voucher in detail[VOUCHER_COLUMN]]
+    detail[PENALTY_COLUMN] = pd.Series(
+        [PENALTY_MARK if found else None for found in marked], index=detail.index, dtype=object
+    )
+    count = sum(marked)
+    audit.column_added(PENALTY_COLUMN, "VAL-402", count)
+    audit.note(
+        f"{PENALTY_COLUMN} marcada en {count} de {len(detail)} registros "
+        f"({len(vouchers)} comprobantes con {', '.join(PENALTY_DESCRIPTIONS)} en las Entradas contables)"
+    )
+    if count:
+        found = list(dict.fromkeys(str(v) for v, hit in zip(detail[VOUCHER_COLUMN], marked) if hit))
+        shown = ", ".join(found[:MAX_CONTRACTS_IN_NOTE])
+        if len(found) > MAX_CONTRACTS_IN_NOTE:
+            shown += f" y {len(found) - MAX_CONTRACTS_IN_NOTE} más"
+        audit.note(
+            f"[VAL-402] {count} registros con {', '.join(PENALTY_DESCRIPTIONS)} en las Entradas "
+            f"contables ({len(found)} comprobantes: {shown}). Revíselos",
+            ok=False,
+        )
+    return detail
+
+
+def penalty_vouchers(entries: pd.DataFrame) -> set[str]:
+    """Comprobantes (Ref) de las Entradas contables cuya Descripción Cuenta Alternativa es una
+    de PENALTY_DESCRIPTIONS, sin distinguir mayúsculas, tildes ni espacios. Regla VAL-402."""
+    descriptions = {comparable_text(description) for description in PENALTY_DESCRIPTIONS}
+    return {
+        _voucher_key(ref)
+        for ref, description in zip(entries[ENTRIES_REF_COLUMN], entries[ENTRIES_DESCRIPTION_COLUMN])
+        if not is_empty(ref) and not is_empty(description) and comparable_text(description) in descriptions
+    }
+
+
+def _voucher_key(value: object) -> str:
+    """Comprobante para comparar: sin el prefijo del Detalle de pago («656-») y, como un
+    contrato, sin ceros a la izquierda (00161172 y 656-161172 son el mismo comprobante)."""
+    text = "" if is_empty(value) else str(value).strip()
+    prefix = VALUE_PREFIXES.get(VOUCHER_COLUMN, "")
+    if prefix and text.startswith(prefix):
+        text = text[len(prefix):]
+    return _contract_key(text)

@@ -44,6 +44,18 @@ LÍNEA DE ACCIÓN, COD. ACTIVIDAD, ACTIVIDAD, COD. META, META, Corresponde al 15
 Impuesto al Carbono según Ley 1955 de 2019 - Artículo 10?, TOTAL COMPROMETIDO, TOTAL PAGADO,
 PENDIENTE POR PAGAR.
 
+### Entradas contables (opcional)
+
+| Elemento | Valor esperado |
+| --- | --- |
+| Archivo | Las entradas contables del módulo GL (por ejemplo `ENTRADAS_CONTABLES_GL_CONTB-39063351.xlsx`) |
+| Cantidad | Uno o ninguno: es opcional. Sin él se procesa el ETY sin la validación VAL-402 |
+| Hoja | La primera hoja del archivo (en el ejemplo, `sheet1`; el nombre no se valida) |
+| Fila de encabezados | Se busca: la primera de las primeras 30 filas que tiene las columnas exigidas. En el ejemplo es la fila 6; las anteriores (título, fechas, unidad de negocio, contabilidad) son de título y no se leen |
+| Lectura | Rápida (solo valores), porque tiene unas 31.000 filas |
+
+Solo se exigen las dos columnas que se usan: **Descripción Cuenta Alternativa** (columna L en el ejemplo) y **Ref** (columna X), en cualquier posición. Las demás (unas 34) se aceptan. Se valida apenas se carga; si le falta alguna de las dos, el error aparece debajo de su campo y no se puede procesar.
+
 ## Reglas
 
 ### Paso 1 – Validación de estructura (implementado)
@@ -315,9 +327,20 @@ Solo si se cargó la Ejecución presupuestal. Su objetivo es identificar contrat
 
 Si no se carga la Ejecución presupuestal, la columna no se agrega y el log lo indica.
 
+### Paso 17 – Multas en las Entradas contables (VAL-402, implementado)
+
+Solo si se cargaron las Entradas contables. Su objetivo es identificar los pagos con multas o mora registradas en contabilidad.
+
+1. Se toman los registros de las Entradas contables cuya **Descripción Cuenta Alternativa** es **MULTAS Y MORA**, sin distinguir mayúsculas, tildes ni espacios sobrantes. Otras descripciones, como MULTAS Y SANCIONES PROCESOS, no cuentan (`PENALTY_DESCRIPTIONS` en `config.py`).
+2. Por cada registro del Detalle de pago se busca su COMPROBANTE en la columna **Ref** de esos registros. Se comparan sin el prefijo «656-» y sin ceros a la izquierda (`656-00161172` y `00161172` son el mismo). Un Ref que no es un comprobante (por ejemplo, el contrato `1322-2023`) no coincide con ninguno.
+3. Si se encuentra, la columna nueva **MULTAS_ENTRADAS_CONTABLES**, a la derecha de todas, dice `MULTAS Y MORA`. Si no, queda vacía.
+4. El log de ejecución indica cuántos registros se marcaron y lista con ✗ sus comprobantes, para revisarlos.
+
+Si no se cargan las Entradas contables, la columna no se agrega y el log lo indica.
+
 ## Archivo de salida
 
-- Hoja `Hoja1` con las 34 columnas del Detalle de pago, en este orden: ITEM, IDENTIFICACION, TERCERO, FECHA_DE_PAGO, VR_BRUTO, VR_RTEFTE, VR_RETEIVA, VR_RETEICA, VR_TASAS, VR_NETO, VALIDACION, ASIENTO, COMPROBANTE, NO_SEC_DOC, CONTRATO, VIGENCIA, SUBFIDEICOMISO, NOMBRE_SUBFIDEICOMISO_PAGO, CUENTA, TIPO_DE_PAGO, NO_BENEFICIARIOS, CONCEPTO, FIDUCIARIA_QUE_EFECTUO_EL_PAGO, INFORME_SEMANAL, PERIODO_DE_COBRO, RECURSOS, PROGRAMA, GL, Q_PAGOS, CONTRATO_2, AMORTIZACION_ANTICIPO, MULTA, FUENTE_DE_RECURSOS, RANGO. Si se carga la Ejecución presupuestal, además FUENTES_EJECUCION_PRESUPUESTAL (columna AI, regla VAL-401).
+- Hoja `Hoja1` con las 34 columnas del Detalle de pago, en este orden: ITEM, IDENTIFICACION, TERCERO, FECHA_DE_PAGO, VR_BRUTO, VR_RTEFTE, VR_RETEIVA, VR_RETEICA, VR_TASAS, VR_NETO, VALIDACION, ASIENTO, COMPROBANTE, NO_SEC_DOC, CONTRATO, VIGENCIA, SUBFIDEICOMISO, NOMBRE_SUBFIDEICOMISO_PAGO, CUENTA, TIPO_DE_PAGO, NO_BENEFICIARIOS, CONCEPTO, FIDUCIARIA_QUE_EFECTUO_EL_PAGO, INFORME_SEMANAL, PERIODO_DE_COBRO, RECURSOS, PROGRAMA, GL, Q_PAGOS, CONTRATO_2, AMORTIZACION_ANTICIPO, MULTA, FUENTE_DE_RECURSOS, RANGO. Si se carga la Ejecución presupuestal, además FUENTES_EJECUCION_PRESUPUESTAL (columna AI, regla VAL-401). Si se cargan las Entradas contables, al final MULTAS_ENTRADAS_CONTABLES (regla VAL-402).
 - Encabezados: Calibri 11 en negrita, letra blanca sobre azul (verde en VIGENCIA y PROGRAMA), centrados, con ajuste de texto y bordes finos; fila de 58 de alto.
 - Anchos de columna iguales a los del Detalle de pago.
 - Formatos de celda de cada columna (en las filas copiadas y en la columna completa, para los datos que se agreguen): ITEM con número entero, FECHA_DE_PAGO como fecha (`d/mm/aaaa`), los valores (VR_BRUTO a VALIDACION, AMORTIZACION_ANTICIPO y MULTA) con formato de contabilidad en pesos, Q_PAGOS como texto y las demás generales; Calibri 11 y centrados, salvo TERCERO, VR_BRUTO a VR_NETO y CONCEPTO.
@@ -329,6 +352,7 @@ La configuración de este formato está en `OUTPUT_LAYOUT` (`config.py`). El arc
 ## Tareas manuales
 
 - Revisar los contratos con más de una fuente de recursos en la Ejecución presupuestal (columna FUENTES_EJECUCION_PRESUPUESTAL, listados en el log).
+- Revisar los pagos marcados con MULTAS Y MORA (columna MULTAS_ENTRADAS_CONTABLES, listados en el log).
 - Completar las columnas que la herramienta deja vacías e importar el archivo generado al Detalle de pago.
 - Completar el PERIODO_DE_COBRO de los registros en que queda vacío (CONCEPTO sin mes reconocible) y revisar los periodos que cruzan de un año a otro.
 - Ajustar el CONTRATO de los registros que siguen mostrando `#¡VALOR!` (CONCEPTO sin ninguno de los términos de la regla TRA-413).
