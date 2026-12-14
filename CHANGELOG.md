@@ -2,7 +2,7 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
-## Sin publicar
+## 1.6.0 – 2026-12-14
 
 - Etapa 5 (Ejecución de los PPO): genera los 25 archivos de las subcuentas a partir de los 5 archivos de la ejecución global y los entrega juntos en un ZIP. Cada pestaña de periodo es la copia (valores y formato, con la misma paleta de colores y las mismas filas y columnas inmovilizadas) de la pestaña de la subcuenta en el global, sin las sumas sueltas a la derecha de la tabla, con los centavos negativos en 0, la fecha de reporte igual a la fecha de corte y el nombre escrito en el nuevo campo «Elaboró». Todas las columnas quedan visibles, aunque estén ocultas en el archivo global. La validación de debajo del detalle de apropiación (total del detalle menos recursos asignados) no se copia; si no da 0, el log y el aviso final la muestran. Nuevo campo obligatorio «B2 presupuesto revisado»: el detalle de compromisos de cada subcuenta («Detalle POA - PPO» o «Detalle PPO») son los registros de la subcuenta en la pestaña BASE del B2, con las columnas y el formato de los detalles de las subcuentas (encabezados azules, rojos los de 2018 y verdes los de 2019, valores con «$») y una fila TOTAL al final. Las pestañas sin fuente se crean vacías con sus encabezados. Los archivos se nombran «POA-PPO <subcuenta> <dd-mm-aa>» o «PPO <subcuenta> <dd-mm-aa>».
 - Núcleo: una entrada puede ignorar las columnas sin encabezado aunque tengan datos (`ignore_unnamed_columns`). Una entrada puede leerse como libro completo (`workbook`), para etapas que copian pestañas; al abrirlo se descartan las tablas dinámicas, que hacían la lectura muy lenta. Una etapa puede generar varios archivos, que se descargan en un ZIP.
