@@ -9,6 +9,7 @@ from stages import (
     stage_02_payment_reconciliation,
     stage_03_ap_voucher_validation,
     stage_04_payment_detail,
+    stage_05_ppo_execution,
 )
 
 STAGES = [
@@ -16,4 +17,5 @@ STAGES = [
     stage_02_payment_reconciliation,
     stage_03_ap_voucher_validation,
     stage_04_payment_detail,
+    stage_05_ppo_execution,
 ]

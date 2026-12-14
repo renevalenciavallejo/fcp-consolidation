@@ -19,13 +19,13 @@ import pandas as pd
 from core.audit import AuditLog
 from core.cleaning import parse_date
 from core.log_report import InputFileInfo, RunSummary, build_log
-from core.reader import ReadResult, combine, file_name, read_file
+from core.reader import ReadResult, WorkbookFile, combine, file_name, read_file
 from core.settings import CURRENCY_FORMAT_EXCEL, DATE_FORMAT_TEXT, INPUT_DATE, OUTPUT_DIR
 from core.stage import (
     HEADER_AUTO, InputSpec, applied_rules, date_label, input_specs, parameter_specs, stage_prefix,
     stage_rules,
 )
-from core.writer import SheetStyle, build_output, layout_style
+from core.writer import SheetStyle, build_output, layout_style, workbooks_zip
 
 class StageError(Exception):
     """Problema que impide procesar (estructura inválida, archivos faltantes).
@@ -54,6 +54,16 @@ class StageResult:
     log_bytes: bytes
     # Notificación de la etapa con los resultados (RESULT_NOTICE), para mostrar al terminar.
     notice: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ExpectedFileMatch:
+    """Una fila de la tabla de control de una entrada con archivos esperados (expected_files)."""
+
+    expected: str     # Archivo esperado («2018»); vacío si el archivo no se reconoció
+    file_name: str    # Archivo cargado; vacío si falta
+    status: str       # Texto para el usuario: «Cargado», «Falta», …
+    ok: bool
 
 
 @dataclass
@@ -130,7 +140,7 @@ def run_stage(
         if not spec.per_date:
             read_results[spec.key] = [read_and_report(f, spec, audit) for f in files.get(spec.key, [])]
     _stop_on_structure_problems(read_results, files, audit)
-    inputs = {key: combine(results, _spec(specs, key)) for key, results in read_results.items()}
+    inputs = {key: input_data(results, _spec(specs, key), files) for key, results in read_results.items()}
 
     # Las entradas por fecha se verifican después, porque sus fechas salen de otra entrada ya validada.
     for spec in specs:
@@ -143,7 +153,8 @@ def run_stage(
     _stop_on_structure_problems(read_results, files, audit)
     inputs = {spec.key: inputs[spec.key] for spec in specs}  # En el orden en que se declararon
     for data in inputs.values():
-        audit.remember_source_rows(data)
+        if isinstance(data, pd.DataFrame):  # Los libros completos (workbook) no tienen registros
+            audit.remember_source_rows(data)
 
     # 4. Procesamiento de la etapa
     title_rows = remove_title_rows(read_results, audit)
@@ -151,8 +162,8 @@ def run_stage(
     # La etapa abre un paso (audit.step) antes de cada regla, para que se vea en el log.
     # Solo las etapas con parámetros los reciben; las demás conservan el contrato de siempre.
     output = stage.process(inputs, audit, values) if values else stage.process(inputs, audit)
-    if not isinstance(output, pd.DataFrame):
-        raise TypeError(f"La etapa {stage.__name__} debe devolver un DataFrame en process().")
+    if not isinstance(output, (pd.DataFrame, dict)):
+        raise TypeError(f"La etapa {stage.__name__} debe devolver un DataFrame (o varios libros) en process().")
 
     # 5. Construcción de resultados
     audit.step("Generando el archivo de salida y el log")
@@ -162,14 +173,20 @@ def run_stage(
     input_files = [
         InputFileInfo(spec.label, r.file_name, r.rows) for spec in specs for r in read_results[spec.key]
     ]
-    # Si la etapa define el formato de su salida (OUTPUT_LAYOUT), se usa ese y no el del archivo cargado.
-    layout = getattr(stage, "OUTPUT_LAYOUT", None)
-    output_bytes = build_output(
-        output, audit.findings,
-        {} if layout else output_formats(specs),
-        layout_style(layout) if layout else output_style(read_results),
-        getattr(stage, "RULE_FILLS", {}),
-    )
+    if isinstance(output, dict):
+        # Varios archivos de salida ({nombre: libro}): se entregan juntos en un ZIP.
+        output_name = str(Path(output_name).with_suffix(".zip"))
+        output_bytes = workbooks_zip(output)
+        audit.note(f"{len(output)} archivos en «{output_name}»")
+    else:
+        # Si la etapa define el formato de su salida (OUTPUT_LAYOUT), se usa ese y no el del archivo cargado.
+        layout = getattr(stage, "OUTPUT_LAYOUT", None)
+        output_bytes = build_output(
+            output, audit.findings,
+            {} if layout else output_formats(specs),
+            layout_style(layout) if layout else output_style(read_results),
+            getattr(stage, "RULE_FILLS", {}),
+        )
     summary = RunSummary(
         stage_name=stage.NAME,
         started_at=started_at,
@@ -191,6 +208,16 @@ def run_stage(
     log_bytes = build_log(summary, audit)
     notice = stage.RESULT_NOTICE(audit) if hasattr(stage, "RESULT_NOTICE") else []
     return StageResult(summary, audit, output_name, log_name, output_bytes, log_bytes, notice)
+
+
+def input_data(results: list[ReadResult], spec: InputSpec, files: StageFiles) -> pd.DataFrame | dict[str, WorkbookFile]:
+    """Lo que recibe la etapa de una entrada: sus archivos unidos en un DataFrame o, en una
+    entrada con `workbook`, los libros completos por nombre. Con `expected_files`, el nombre es
+    el del archivo esperado (por ejemplo «2018»); si no, el del archivo cargado."""
+    if not spec.workbook:
+        return combine(results, spec)
+    expected = {m.file_name: m.expected for m in expected_file_matches(spec, _files_of(spec, files))}
+    return {expected.get(r.file_name) or r.file_name: r.workbook for r in results if r.workbook}
 
 
 def check_parameters(stage: ModuleType, parameters: dict[str, str], audit: AuditLog) -> dict[str, str]:
@@ -269,6 +296,57 @@ def file_name_warnings(spec: InputSpec, files: list[Any]) -> list[str]:
     ]
 
 
+def expected_file_matches(spec: InputSpec, files: list[Any]) -> list[ExpectedFileMatch]:
+    """Tabla de control de una entrada con archivos esperados: qué archivo cargado es cada uno.
+
+    Cada archivo se reconoce buscando en su nombre (sin la extensión y sin distinguir
+    mayúsculas) la expresión de cada archivo esperado. Se marca como problema el archivo
+    esperado que falta o que llegó repetido, y el archivo cargado que no se reconoce o que
+    coincide con más de uno. Así el usuario puede cargar todos los archivos en un solo campo
+    sin perder el control de cuál es cuál. Sin `expected_files` devuelve una lista vacía.
+    """
+    if not spec.expected_files:
+        return []
+    found: dict[str, list[str]] = {expected: [] for expected in spec.expected_files}
+    unknown: list[ExpectedFileMatch] = []
+    for name in [file_name(f) for f in files]:
+        stem = Path(name).stem
+        matches = [
+            expected for expected, pattern in spec.expected_files.items()
+            if re.search(pattern, stem, re.IGNORECASE)
+        ]
+        if len(matches) == 1:
+            found[matches[0]].append(name)
+        elif not matches:
+            unknown.append(ExpectedFileMatch("", name, "No se reconoce: revise el nombre del archivo", False))
+        else:
+            unknown.append(ExpectedFileMatch("", name, f"Coincide con varios: {', '.join(matches)}", False))
+    rows = []
+    for expected, names in found.items():
+        if not names:
+            rows.append(ExpectedFileMatch(expected, "", "Falta", False))
+        elif len(names) == 1:
+            rows.append(ExpectedFileMatch(expected, names[0], "Cargado", True))
+        else:
+            rows.extend(ExpectedFileMatch(expected, name, "Repetido: cargue uno solo", False) for name in names)
+    return rows + unknown
+
+
+def expected_file_problems(spec: InputSpec, files: list[Any]) -> list[str]:
+    """Problemas de la tabla de control (expected_file_matches), como mensajes para el usuario. Regla EST-007."""
+    problems = []
+    for row in expected_file_matches(spec, files):
+        if row.ok:
+            continue
+        if row.status == "Falta":
+            problems.append(f"[EST-007] {spec.label}: falta el archivo de {spec.expected_files_title.lower()} {row.expected}.")
+        elif row.expected:
+            problems.append(f"[EST-007] {spec.label}: hay más de un archivo de {spec.expected_files_title.lower()} {row.expected} («{row.file_name}»).")
+        else:
+            problems.append(f"[EST-007] {spec.label}: «{row.file_name}»: {row.status[0].lower()}{row.status[1:]}.")
+    return problems
+
+
 def output_formats(specs: list) -> dict[str, str]:
     """Formato de Excel por columna según el tipo declarado en las entradas de la etapa."""
     return {
@@ -312,16 +390,24 @@ def remove_title_rows(read_results: dict[str, list[ReadResult]], audit: AuditLog
     return count
 
 
-def read_and_report(file: Any, spec, audit: AuditLog, day: date | None = None) -> ReadResult:
+def read_and_report(
+    file: Any, spec, audit: AuditLog, day: date | None = None, open_workbook: bool = True
+) -> ReadResult:
     """Lee y valida un archivo, y deja en el log de ejecución si se pudo abrir y si su
     estructura es la esperada (con cada problema encontrado). `day` es la fecha del
-    archivo en una entrada por fecha, para que el log diga a cuál corresponde."""
-    result = read_file(file, spec)
+    archivo en una entrada por fecha, para que el log diga a cuál corresponde.
+    `open_workbook=False` (validación al cargar) evita abrir completos los libros de una
+    entrada con `workbook`: solo se verifica que abran."""
+    result = read_file(file, spec, open_workbook)
     for_day = f" ({date_label(spec, day)})" if day else ""
     audit.step(f"Abriendo «{result.file_name}»{for_day}")
     if not result.opened:
         for problem in result.problems:
             audit.note(problem, ok=False)
+        return result
+    if result.workbook:
+        sheets = len(result.workbook.workbook.sheetnames)
+        audit.note(f"Archivo .xlsx válido, {sheets} pestaña{'s' if sheets != 1 else ''}")
         return result
     if spec.columns is None:
         audit.note("Archivo .xlsx válido (su estructura todavía no se valida)")
@@ -389,7 +475,7 @@ def validate_input(stage: ModuleType, key: str, files: list[Any], audit: AuditLo
     spec = _spec(input_specs(stage), key)
     if audit is None:
         audit = AuditLog(stage_rules(stage))
-    results = [read_and_report(f, spec, audit) for f in files]
+    results = [read_and_report(f, spec, audit, open_workbook=False) for f in files]
     _stop_on_structure_problems({key: results}, {key: files}, audit)
     audit.finish_step()
     return combine(results, spec)
@@ -551,6 +637,9 @@ def check_inputs(specs: list, files: StageFiles) -> list[str]:
             problems.append(f"[EST-007] Falta cargar: {spec.label}.")
         if not spec.multiple and count > 1:
             problems.append(f"[EST-007] '{spec.label}' acepta un solo archivo y se cargaron {count}.")
+        # Sin archivos ya se avisó «Falta cargar»; no se repite por cada archivo esperado.
+        if spec.expected_files and count:
+            problems.extend(expected_file_problems(spec, files.get(spec.key) or []))
     return problems
 
 

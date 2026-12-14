@@ -2,6 +2,13 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
+## Sin publicar
+
+- Etapa 5 (Ejecución de los PPO): genera los 25 archivos de las subcuentas a partir de los 5 archivos de la ejecución global y los entrega juntos en un ZIP. Cada pestaña de periodo es la copia (valores y formato, con la misma paleta de colores y las mismas filas y columnas inmovilizadas) de la pestaña de la subcuenta en el global, sin las sumas sueltas a la derecha de la tabla, con los centavos negativos en 0, la fecha de reporte igual a la fecha de corte y el nombre escrito en el nuevo campo «Elaboró». Todas las columnas quedan visibles, aunque estén ocultas en el archivo global. La validación de debajo del detalle de apropiación (total del detalle menos recursos asignados) no se copia; si no da 0, el log y el aviso final la muestran. Nuevo campo obligatorio «B2 presupuesto revisado»: el detalle de compromisos de cada subcuenta («Detalle POA - PPO» o «Detalle PPO») son los registros de la subcuenta en la pestaña BASE del B2, con las columnas y el formato de los detalles de las subcuentas (encabezados azules, rojos los de 2018 y verdes los de 2019, valores con «$») y una fila TOTAL al final. Las pestañas sin fuente se crean vacías con sus encabezados. Los archivos se nombran «POA-PPO <subcuenta> <dd-mm-aa>» o «PPO <subcuenta> <dd-mm-aa>».
+- Núcleo: una entrada puede ignorar las columnas sin encabezado aunque tengan datos (`ignore_unnamed_columns`). Una entrada puede leerse como libro completo (`workbook`), para etapas que copian pestañas; al abrirlo se descartan las tablas dinámicas, que hacían la lectura muy lenta. Una etapa puede generar varios archivos, que se descargan en un ZIP.
+- Nuevo script `compare_files.py`: compara los valores de dos archivos de Excel, sin los estilos, e indica la hoja y la celda de cada diferencia. Funciona solo, copiado en cualquier carpeta (`uv run compare_files.py original.xlsx nuevo.xlsx`).
+- Etapa 5: en el archivo de TEJIENDO PAZ - FUNCIONAMIENTO, la celda R3 de la pestaña POA 2020 queda en blanco. El global trae ahí una segunda «FECHA DE REPORTE» de un corte anterior, que no cumple ninguna función y antes se actualizaba con la fecha de corte (regla LIM-504). Las celdas que se dejan en blanco se declaran en `BLANK_CELLS` de `config.py`.
+
 ## 1.5.0 – 2026-12-02
 
 - Etapa 3: los encabezados del AP Voucher ya no tienen que estar en la fila 20. La herramienta los busca en las primeras 30 filas y toma la primera que tiene Comprobante, Estado Cierre y Acción (el reporte los trae en la fila 1, 8 o 20, según cómo se exporte). Las filas anteriores se tratan como título, y el log de carga indica en qué fila se encontraron.
@@ -30,6 +37,7 @@ Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
 ## 1.1.0 – 2026-11-20
 
+- Interfaz: ya no aparece el botón Deploy ni las opciones de desarrollador de Streamlit (Rerun, Clear cache). El menú conserva el cambio entre tema claro y oscuro.
 - Etapa 4: el PAC vigente (valor de RECURSOS para los Subfideicomisos del PAC y los Programas 0001 y 0002) ya no está fijo en el código: se escribe en el campo «PAC vigente» de la interfaz (o con `--param current_pac` en la CLI). La herramienta propone el último valor usado, que guarda en `parametros.json`, y lo deja en el log de ejecución. Si el campo queda vacío, no se puede procesar.
 - Núcleo: las etapas pueden declarar parámetros (`PARAMETERS`), valores que el usuario escribe al procesar porque cambian con el tiempo.
 - Etapa 4: PERIODO_DE_COBRO se calcula a partir de los meses que menciona CONCEPTO, por nombre completo o abreviatura, y se escribe como texto (no como fórmula): «Febrero de 2026» o, si abarca varios meses, «Febrero a Marzo de 2026» (regla TRA-414). El año es el que sigue al último mes; si CONCEPTO no lo trae, el de FECHA_DE_PAGO. Si no menciona ningún mes, la celda queda vacía y el log lo indica.

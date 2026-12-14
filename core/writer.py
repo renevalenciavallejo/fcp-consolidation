@@ -6,13 +6,16 @@ from io import BytesIO
 from typing import Any
 
 import re
+import zipfile
 from dataclasses import dataclass, field
 
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.cell.cell import Cell
+from openpyxl.cell.cell import Cell, MergedCell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
+from openpyxl.utils.cell import coordinate_to_tuple
+from openpyxl.worksheet.merge import MergedCellRange
 from openpyxl.worksheet.worksheet import Worksheet
 
 from core.audit import Finding, data_columns, is_empty
@@ -368,3 +371,127 @@ def _highlight_findings(
     for (row, column), finding in finding_by_cell.items():
         color = rule_fills.get(finding.rule, SEVERITY_FILLS[finding.severity])
         sheet.cell(row=row, column=column).fill = PatternFill("solid", start_color=color, end_color=color)
+
+
+# --- Copia de pestañas completas y salida de varios archivos ----------------
+
+
+def copy_sheet(source: Worksheet, workbook: Workbook, title: str, max_row: int, max_column: int) -> Worksheet:
+    """Copia en `workbook` una pestaña de otro libro, hasta la fila y la columna indicadas.
+
+    Copia lo que se ve: valores (el libro debe abrirse con los valores, no con las fórmulas),
+    formato de cada celda, celdas combinadas, anchos de columna, altos de fila, cuadrícula y la
+    paleta de colores (tema) del libro.
+    openpyxl no copia pestañas entre libros, por eso se hace celda por celda. Lo que queda a la
+    derecha de `max_column` o debajo de `max_row` no se copia (ni su formato), lo que además
+    evita arrastrar miles de columnas vacías con formato.
+    """
+    target = workbook.create_sheet(title)
+    # Muchos colores no se guardan como un color fijo sino como una posición en la paleta (el
+    # tema) del libro. Sin el tema del original, Excel usa otra paleta y cambian los tonos. Un
+    # libro tiene un solo tema: si se copian pestañas de varios libros, queda el del último.
+    if source.parent.loaded_theme:
+        workbook.loaded_theme = source.parent.loaded_theme
+    # Las celdas combinadas van primero, para copiar también el formato (bordes) de cada celda
+    # del rango. No se usa merge_cells porque vuelve a calcular los bordes de cada rango y, con
+    # miles de rangos, la copia tardaba más de un minuto; el formato se copia de la hoja original.
+    for merged in source.merged_cells.ranges:
+        if merged.max_row <= max_row and merged.max_col <= max_column:
+            cell_range = MergedCellRange(target, merged.coord)
+            target.merged_cells.add(cell_range)
+            for row, column in list(cell_range.cells)[1:]:
+                target._cells[(row, column)] = MergedCell(target, row, column)
+    styles: dict[tuple, Any] = {}
+    for row in source.iter_rows(min_row=1, max_row=max_row, max_col=max_column):
+        for cell in row:
+            new = target.cell(cell.row, cell.column)
+            if not isinstance(new, MergedCell) and not isinstance(cell, MergedCell):
+                new.value = cell.value
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    new.data_type = "s"  # Es un texto que empieza por «=», no una fórmula
+            if cell.has_style:
+                _copy_style(cell, new, styles)
+    for dimension in source.column_dimensions.values():
+        # Una dimensión puede cubrir varias columnas (min a max).
+        first, last = dimension.min or 1, min(dimension.max or 1, max_column)
+        for position in range(first, last + 1):
+            column = target.column_dimensions[get_column_letter(position)]
+            column.width = dimension.width
+            column.hidden = dimension.hidden
+    for number, dimension in source.row_dimensions.items():
+        if number <= max_row:
+            target.row_dimensions[number].height = dimension.height
+            target.row_dimensions[number].hidden = dimension.hidden
+    target.sheet_view.showGridLines = source.sheet_view.showGridLines
+    target.sheet_view.zoomScale = source.sheet_view.zoomScale
+    target.freeze_panes = _frozen_cell(source)
+    return target
+
+
+def _frozen_cell(sheet: Worksheet) -> str | None:
+    """Celda donde termina lo inmovilizado de una hoja (C7: columnas A y B, filas 1 a 6).
+
+    No se usa `sheet.freeze_panes`: en un archivo guardado por Excel devuelve la primera celda
+    que se veía después de lo inmovilizado, que depende de hasta dónde se había desplazado la
+    hoja. Con ella se inmovilizaban decenas de columnas, más de las que caben en la pantalla,
+    y la hoja no se podía recorrer.
+    """
+    pane = sheet.sheet_view.pane
+    if pane is None or pane.state not in ("frozen", "frozenSplit"):
+        return None
+    # Las filas y columnas se cuentan desde la primera visible, que no siempre es la A1.
+    first_row, first_column = coordinate_to_tuple(sheet.sheet_view.topLeftCell or "A1")
+    row = first_row + int(pane.ySplit) if pane.ySplit else 1
+    column = first_column + int(pane.xSplit) if pane.xSplit else 1
+    return f"{get_column_letter(column)}{row}"
+
+
+def _copy_style(cell: Cell, new: Cell, styles: dict[tuple, Any]) -> None:
+    """Copia el formato de una celda de otro libro.
+
+    Registrar un formato en un libro es lento (openpyxl lo compara con todos los que ya
+    tiene), así que cada formato distinto se registra una sola vez: las celdas siguientes
+    con el mismo formato reciben la referencia ya registrada (`styles`, por hoja copiada).
+    """
+    key = tuple(cell._style)
+    if key in styles:
+        new._style = copy(styles[key])
+        return
+    new.font = copy(cell.font)
+    new.fill = copy(cell.fill)
+    new.border = copy(cell.border)
+    new.alignment = copy(cell.alignment)
+    new.protection = copy(cell.protection)
+    new.number_format = cell.number_format
+    styles[key] = copy(new._style)
+
+
+def header_sheet(workbook: Workbook, title: str, rows: list[list[Any]], header: dict) -> Worksheet:
+    """Agrega una pestaña solo con filas de encabezado (`rows`, desde la A1), en negrita, con
+    relleno y bordes finos. Sirve para crear vacías las pestañas que el usuario completa a mano.
+    `header` tiene `bold`, `fill` (color RGB) y `width` (ancho de las columnas)."""
+    sheet = workbook.create_sheet(title)
+    fill = PatternFill("solid", start_color=header["fill"], end_color=header["fill"])
+    for row_number, row in enumerate(rows, start=1):
+        for column_number, value in enumerate(row, start=1):
+            cell = sheet.cell(row_number, column_number, value)
+            cell.font = Font(bold=header["bold"])
+            cell.fill = fill
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for column_number in range(1, max((len(row) for row in rows), default=0) + 1):
+        sheet.column_dimensions[get_column_letter(column_number)].width = header["width"]
+    sheet.freeze_panes = sheet.cell(len(rows) + 1, 1)
+    return sheet
+
+
+def workbooks_zip(workbooks: dict[str, Workbook]) -> bytes:
+    """Un ZIP con un .xlsx por libro ({nombre del archivo: libro}), para entregar juntos los
+    archivos de una etapa que genera varios (Etapa 5)."""
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, workbook in workbooks.items():
+            content = BytesIO()
+            workbook.save(content)
+            archive.writestr(name, content.getvalue())
+    return buffer.getvalue()

@@ -77,6 +77,10 @@ Se carga el reporte procesado en la Etapa 3. Al presionar Procesar, la herramien
 
 **Número de la semana:** debajo del PAC vigente hay un campo «Número de la semana (INFORME_SEMANAL)». Escriba el número de la semana del informe (por ejemplo, 1010 o 0010): se escribe tal cual, con sus ceros, en la columna INFORME_SEMANAL de todos los registros. Es obligatorio cada vez que procesa: la herramienta no lo recuerda, así que el campo aparece vacío y Procesar no se habilita hasta que lo escriba.
 
+### Etapa 5 – Ejecución de los PPO
+
+Genera los archivos de las subcuentas con la ejecución de sus PPO. En el campo «Ejecución global de los PPO» se cargan, todos a la vez o uno por uno, los 5 archivos de la ejecución global: 2018, 2019, 2020, 2021 y 2022-2030. La herramienta reconoce cada uno por su nombre, que debe contener «POA» o «PPO» seguido del periodo (por ejemplo, «Ejecución POA 2018 - NOVIEMBRE-30-26.xlsx» o «Ejecución PPO 2022 - 2030 - NOVIEMBRE-30-26.xlsx»), y todos deben tener la misma fecha de corte al final del nombre. Debajo del campo, una tabla muestra qué archivo corresponde a cada periodo y cuáles faltan. En el campo «B2 presupuesto revisado» se carga el archivo B2 (por ejemplo «B2_PPT0_REVISADA Oct-31-26.xlsx»), de cuya pestaña BASE sale el detalle de compromisos. Escriba en «Elaboró» su nombre y pulse Procesar (tarda cerca de un minuto). Se descarga un ZIP con un archivo por subcuenta: cada pestaña de periodo es la copia de la pestaña del archivo global, con la fecha de reporte y el nombre de quien elabora actualizados; el detalle de compromisos tiene los registros de la subcuenta en la pestaña BASE del B2, con las columnas, los colores y el formato de los detalles de octubre y la fila TOTAL; las pestañas que aún no tienen fuente (por ejemplo, el detalle de pagos) quedan vacías, solo con sus encabezados, para completarlas a mano. La notificación al terminar las lista.
+
 ---
 
 ## Instalación (solo la primera vez)
@@ -157,6 +161,25 @@ uv sync                       # Instalar el entorno
 uv run streamlit run app.py   # Abrir la interfaz
 uv run pytest                 # Ejecutar las pruebas
 ```
+
+### Comparar los valores de dos archivos
+
+`compare_files.py` compara dos archivos `.xlsx` (solo los valores, sin estilos) e indica la hoja y la celda de cada diferencia. Las muestra en pantalla y las guarda todas en `output/<nombre del nuevo>_diferencias.xlsx`. No modifica los archivos comparados.
+
+```
+uv run compare_files.py "ruta/original.xlsx" "ruta/nuevo.xlsx"
+```
+
+El script funciona solo: se puede copiar a cualquier carpeta (por ejemplo, Descargas) y ejecutar desde allí con el mismo comando, sin el resto de la herramienta. uv instala la primera vez las librerías que necesita. Debe ser `uv run compare_files.py`, sin `python`; con `python` fuera de la carpeta de la herramienta aparece el error «No module named 'python_calamine'». El detalle se guarda en una carpeta `output` junto al script.
+
+Opciones:
+
+- `--tolerance 0.01`: ignora las diferencias entre números de hasta ese valor.
+- `--sheet "Nombre original=Nombre nuevo"`: compara dos hojas que tienen nombres distintos. Se puede repetir.
+- `--by-position`: compara la fila 1 con la 1, la 2 con la 2, etc. Sin esta opción, una fila que falta o sobra se informa una vez y no descuadra las siguientes.
+- `--max 500`: cantidad de diferencias que se muestran en pantalla (100 si no se indica).
+
+Las columnas se comparan siempre por su posición: si se inserta una columna, las que siguen aparecen como distintas.
 
 ### Generar el paquete para distribuir
 

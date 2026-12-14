@@ -34,6 +34,9 @@ class InputSpec:
     # None = estructura todavía sin especificar: solo se verifica que el archivo abra como .xlsx.
     columns: dict[str, str] | None
     allow_extra_columns: bool = False
+    # Las columnas sin encabezado se ignoran aunque tengan datos (cálculos auxiliares del usuario
+    # al final de la hoja); sin esta opción detienen el proceso (EST-006).
+    ignore_unnamed_columns: bool = False
     check_column_order: bool = False
     # Entrada con un archivo por cada fecha distinta de otra entrada: (entrada, columna).
     per_date: tuple[str, str] | None = None
@@ -42,6 +45,15 @@ class InputSpec:
     # Lectura rápida (python-calamine) para archivos de apoyo muy grandes: solo valores, sin la
     # apariencia de la hoja, así que no sirve para la entrada que da forma al archivo de salida.
     fast_read: bool = False
+    # Archivos esperados en una entrada de varios archivos, cada uno reconocido por su nombre:
+    # {nombre que ve el usuario: expresión regular que se busca en el nombre del archivo}.
+    # Debe llegar exactamente un archivo de cada uno (ver core.runner.expected_file_matches).
+    expected_files: dict[str, str] | None = None
+    # Título de la columna con esos nombres en la tabla de control (por ejemplo «Periodo»).
+    expected_files_title: str = "Archivo esperado"
+    # La etapa recibe los libros completos (todas las pestañas, con valores y formato) en lugar
+    # de una tabla, para copiar pestañas tal como están (Etapa 5). Ver core.reader.WorkbookFile.
+    workbook: bool = False
 
 
 def input_specs(stage: ModuleType) -> list[InputSpec]:
@@ -58,10 +70,14 @@ def input_specs(stage: ModuleType) -> list[InputSpec]:
             header_row=data.get("header_row", 1),
             columns=data.get("columns"),
             allow_extra_columns=data.get("allow_extra_columns", False),
+            ignore_unnamed_columns=data.get("ignore_unnamed_columns", False),
             check_column_order=data.get("check_column_order", False),
             per_date=(per_date["input"], per_date["column"]) if per_date else None,
             name_contains=data.get("name_contains"),
             fast_read=data.get("fast_read", False),
+            expected_files=data.get("expected_files"),
+            expected_files_title=data.get("expected_files_title", "Archivo esperado"),
+            workbook=data.get("workbook", False),
         )
         if spec.header_row != HEADER_AUTO and not (isinstance(spec.header_row, int) and spec.header_row >= 1):
             raise ValueError(
@@ -73,6 +89,15 @@ def input_specs(stage: ModuleType) -> list[InputSpec]:
             raise ValueError(
                 f"La entrada '{key}' depende de '{per_date['input']}', que debe declararse antes en INPUTS."
             )
+        if spec.workbook and spec.columns is not None:
+            raise ValueError(f"La entrada '{key}' declara workbook: no puede declarar columnas (columns: None).")
+        if spec.expected_files and not spec.multiple:
+            raise ValueError(f"La entrada '{key}' declara expected_files: debe aceptar varios archivos (multiple).")
+        for name, pattern in (spec.expected_files or {}).items():
+            try:
+                re.compile(pattern)
+            except re.error as error:
+                raise ValueError(f"Expresión no válida para '{name}' en la entrada '{key}': {error}") from error
         for column, column_type in (spec.columns or {}).items():
             if column_type not in COLUMN_TYPES:
                 raise ValueError(

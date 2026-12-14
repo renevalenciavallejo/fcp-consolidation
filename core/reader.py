@@ -9,6 +9,8 @@ Las entradas con `fast_read` se leen con python-calamine, unas diez veces más
 rápido en archivos grandes (como el AP Voucher), pero sin la apariencia de la hoja.
 """
 
+import re
+import zipfile
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -32,6 +34,15 @@ HEADER_SEARCH_ROWS = 30
 
 
 @dataclass
+class WorkbookFile:
+    """Libro completo de una entrada con `workbook`: su nombre y el libro de openpyxl, con los
+    valores que muestra Excel (no las fórmulas) y el formato de cada pestaña."""
+
+    file_name: str
+    workbook: Any
+
+
+@dataclass
 class ReadResult:
     """Resultado de leer un archivo: los datos (si la estructura es válida) y los problemas."""
 
@@ -45,6 +56,8 @@ class ReadResult:
     opened: bool = True
     # Apariencia de la hoja (nombre, encabezados, fuentes, anchos), para repetirla en la salida.
     style: SheetStyle | None = None
+    # Libro completo, en las entradas con `workbook` (solo al procesar).
+    workbook: WorkbookFile | None = None
     # Fila de encabezados usada (la encontrada si la entrada la busca: header_row "auto").
     header_row: int | None = None
 
@@ -60,13 +73,24 @@ def file_name(file: Any) -> str:
     return Path(getattr(file, "name", "archivo.xlsx")).name
 
 
-def read_file(file: Any, spec: InputSpec) -> ReadResult:
+def read_file(file: Any, spec: InputSpec, open_workbook: bool = True) -> ReadResult:
     """Lee un archivo de una entrada y valida su estructura.
 
     Si hay algún problema de estructura, `data` es None y `problems` explica qué
     falta o sobra. El archivo original solo se lee, nunca se modifica.
+    En una entrada con `workbook`, abre el libro completo y lo deja en `workbook`; con
+    `open_workbook=False` (validación al cargar) solo verifica que abra, que es más rápido.
     """
     name = file_name(file)
+    if spec.workbook and open_workbook:
+        try:
+            workbook = load_values_workbook(file)
+        except Exception:
+            return ReadResult(
+                name, None, [f"[EST-001] {name}: no se pudo abrir. Verifique que sea un archivo .xlsx válido."],
+                opened=False,
+            )
+        return ReadResult(name, None, [], workbook=WorkbookFile(name, workbook))
     try:
         workbook = _open_workbook(file, spec)
     except Exception:
@@ -112,7 +136,9 @@ def read_file(file: Any, spec: InputSpec) -> ReadResult:
         title = header[position] if position < len(header) else None
         title = clean_text(str(title)) if title is not None else ""
         if title == "":
-            if any(position < len(r) and not _empty_cell(r[position]) for r in data_rows):
+            if not spec.ignore_unnamed_columns and any(
+                position < len(r) and not _empty_cell(r[position]) for r in data_rows
+            ):
                 letter = get_column_letter(position + 1)
                 problems.append(f"[EST-006] {name}: la columna {letter} tiene datos pero no tiene encabezado.")
             continue
@@ -247,6 +273,43 @@ def _as_source(file: Any) -> Any:
     if hasattr(file, "getvalue"):
         return BytesIO(file.getvalue())
     return file
+
+
+def load_values_workbook(file: Any) -> Any:
+    """Abre un libro con openpyxl, con los valores que muestra Excel y el formato de cada celda.
+
+    Antes de abrirlo se le quitan las tablas dinámicas: openpyxl lee completos sus datos
+    guardados (en los globales de la Etapa 5, unos 22 MB de una pestaña que ya no existe) y
+    un libro de 3 MB tardaba más de dos minutos en abrir; sin ellas, menos de cinco segundos.
+    Se trabaja sobre una copia en memoria: el archivo original no se modifica.
+    """
+    return load_workbook(_without_pivot_tables(_as_source(file)), data_only=True)
+
+
+# Partes de un .xlsx que pertenecen a las tablas dinámicas y sus referencias a ellas.
+PIVOT_FOLDERS = ("xl/pivotCache/", "xl/pivotTables/")
+PIVOT_CACHES = re.compile(rb"<pivotCaches>.*?</pivotCaches>", re.DOTALL)
+PIVOT_RELATION = re.compile(rb"<Relationship [^>]*pivot[^>]*/>", re.IGNORECASE)
+PIVOT_CONTENT_TYPE = re.compile(rb"<Override [^>]*pivot[^>]*/>", re.IGNORECASE)
+
+
+def _without_pivot_tables(source: Any) -> BytesIO:
+    """Copia en memoria del .xlsx sin las tablas dinámicas (ver load_values_workbook)."""
+    output = BytesIO()
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as copy:
+        for item in original.infolist():
+            if item.filename.startswith(PIVOT_FOLDERS):
+                continue
+            content = original.read(item.filename)
+            if item.filename == "xl/workbook.xml":
+                content = PIVOT_CACHES.sub(b"", content)
+            elif item.filename.endswith(".rels"):
+                content = PIVOT_RELATION.sub(b"", content)
+            elif item.filename == "[Content_Types].xml":
+                content = PIVOT_CONTENT_TYPE.sub(b"", content)
+            copy.writestr(item, content)
+    output.seek(0)
+    return output
 
 
 def _open_workbook(file: Any, spec: InputSpec) -> Any:

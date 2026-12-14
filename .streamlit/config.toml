@@ -15,3 +15,6 @@ primaryColor = "#1E88E5"     # Mismo azul, un poco más claro para que se lea so
 
 [client]
 showErrorDetails = "none"    # Nunca mostrar tracebacks en el navegador (el detalle va a la consola)
+# Oculta el botón Deploy y las opciones de desarrollador (Rerun, Clear cache). Con el valor por
+# defecto ("auto") Streamlit las muestra siempre que se abre en localhost, que es nuestro caso.
+toolbarMode = "viewer"
