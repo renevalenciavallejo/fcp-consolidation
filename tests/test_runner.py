@@ -226,6 +226,19 @@ def test_workbook_input_is_opened_only_when_processing():
     assert result.workbook.file_name == "libro.xlsx" and result.workbook.workbook.sheetnames == ["Datos"]
 
 
+@pytest.mark.parametrize("header_row", [0, "8", "otra"])
+def test_header_row_must_be_a_row_number_or_auto(header_row):
+    inputs = {"main": {"label": "Principal", "header_row": header_row, "columns": {"Fecha": "date"}}}
+    with pytest.raises(ValueError, match="header_row"):
+        input_specs(SimpleNamespace(INPUTS=inputs))
+
+
+def test_auto_header_row_needs_columns():
+    inputs = {"main": {"label": "Principal", "header_row": "auto", "columns": None}}
+    with pytest.raises(ValueError, match="necesita columns"):
+        input_specs(SimpleNamespace(INPUTS=inputs))
+
+
 def test_result_name_comes_from_the_main_input():
     # Con un solo reporte y un catálogo, la salida conserva el nombre del reporte.
     report = make_xlsx([HEADER, ["001", "05/03/2024", "1", "PGN"]], sheet="Ejecucion", name="ETY_sept.xlsx")

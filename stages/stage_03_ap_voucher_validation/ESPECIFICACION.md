@@ -28,9 +28,9 @@ Documento, Nº Sec Doc, Más Info, Dpto, Cd Fnd, Subfideicomiso, Cuenta, Proy, P
 | Archivo | Reporte «Información Revisión Voucher» (por ejemplo `AP_REVISION_VOUCHER-38426575-0110-Original.xlsx`) |
 | Cantidad | Un archivo por procesamiento, obligatorio |
 | Hoja | La primera hoja del archivo (el nombre no se valida) |
-| Filas 1 a 19 | Título y parámetros del reporte (UN, fechas, horas). No son datos: quedan en Acciones como filas de título (LIM-003) |
-| Fila de encabezados | 20 |
-| Datos | Desde la fila 21 |
+| Fila de encabezados | Variable según cómo se exporte el reporte (1, 8, 20…). Se busca en las primeras 30 filas: es la primera que tiene las tres columnas obligatorias. El log de carga indica en qué fila se encontró |
+| Filas anteriores a los encabezados | Título y parámetros del reporte (UN, fechas, horas). No son datos: quedan en Acciones como filas de título (LIM-003) |
+| Datos | Desde la fila siguiente a los encabezados |
 
 Columnas obligatorias: Comprobante (columna E), Estado Cierre (columna K) y Acción (columna BF). Se buscan por su nombre, no por su letra. El reporte trae otras columnas (113 en total), que se aceptan sin validarse; algunas tienen el encabezado repetido (Nombre, Tipo Documento, Identificación, Cuenta) y se conserva la primera.
 
@@ -52,7 +52,7 @@ Si un archivo no cumple, el procesamiento se detiene sin generar resultados y se
 | EST-005 | El reporte ETY no tiene encabezados repetidos |
 | EST-006 | El reporte ETY no tiene columnas con datos sin encabezado |
 | EST-008 | Las columnas del reporte ETY están en el orden en que las deja la Etapa 2 (se indica la primera posición distinta) |
-| EST-003 | El AP Voucher tiene las columnas Comprobante, Estado Cierre y Acción en la fila 20 |
+| EST-003 | El AP Voucher tiene las columnas Comprobante, Estado Cierre y Acción en una misma fila, dentro de las primeras 30 |
 | EST-005 | El AP Voucher no tiene repetidas las columnas Comprobante, Estado Cierre ni Acción |
 
 ### Paso 2 – Comprobantes cerrados en el AP Voucher (VAL-301)
