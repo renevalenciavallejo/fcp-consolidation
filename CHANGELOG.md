@@ -2,7 +2,7 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
-## Sin publicar
+## 1.7.0 – 2026-12-14
 
 - Etapa 4: nuevo campo opcional «Entradas contables». Los encabezados se buscan (en el ejemplo están en la fila 6) y solo se exigen las columnas Ref y Descripción Cuenta Alternativa. Si se carga, los registros cuyo comprobante aparece en Ref en una entrada con «MULTAS Y MORA» se marcan con ese texto en la columna nueva MULTAS_ENTRADAS_CONTABLES, a la derecha, y el log de ejecución los lista (regla VAL-402).
 
