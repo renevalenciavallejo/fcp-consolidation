@@ -46,7 +46,10 @@ INPUTS = {
         "multiple": False,
         "required": True,
         "sheet": None,          # None = primera hoja
-        "header_row": 20,       # Las filas 1 a 19 son el título y los parámetros del reporte
+        # Los encabezados cambian de fila según cómo se exporte el reporte (1, 8, 20...): se busca,
+        # en las primeras 30 filas, la primera que tenga todas las columnas de abajo. Las filas
+        # anteriores son el título y los parámetros del reporte.
+        "header_row": "auto",
         # El reporte trae muchas otras columnas (algunas con el encabezado repetido): se aceptan.
         "allow_extra_columns": True,
         # El archivo es muy grande y crece en cada periodo: se lee con la lectura rápida

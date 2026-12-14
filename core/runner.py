@@ -22,7 +22,8 @@ from core.log_report import InputFileInfo, RunSummary, build_log
 from core.reader import ReadResult, combine, file_name, read_file
 from core.settings import CURRENCY_FORMAT_EXCEL, DATE_FORMAT_TEXT, INPUT_DATE, OUTPUT_DIR
 from core.stage import (
-    InputSpec, applied_rules, date_label, input_specs, parameter_specs, stage_prefix, stage_rules,
+    HEADER_AUTO, InputSpec, applied_rules, date_label, input_specs, parameter_specs, stage_prefix,
+    stage_rules,
 )
 from core.writer import SheetStyle, build_output, layout_style
 
@@ -333,7 +334,8 @@ def read_and_report(file: Any, spec, audit: AuditLog, day: date | None = None) -
         order = " en el orden esperado" if spec.check_column_order else ""
         records = "1 registro" if result.rows == 1 else f"{result.rows} registros"
         required = " obligatorias" if spec.allow_extra_columns else ""
-        audit.note(f"{len(spec.columns)} columnas{required}{order}, {records}")
+        found = f", encabezados en la fila {result.header_row}" if spec.header_row == HEADER_AUTO else ""
+        audit.note(f"{len(spec.columns)} columnas{required}{order}{found}, {records}")
     return result
 
 

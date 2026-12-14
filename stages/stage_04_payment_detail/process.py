@@ -36,6 +36,7 @@ from stages.stage_04_payment_detail.config import (
     CURRENT_PAC,
     VALIDITY_COLUMN,
     FIXED_VALUES,
+    FORCED_CONTRACT_BY_CONCEPT,
     FORMULA_COLUMNS,
     FORMULA_COLUMNS_AFTER_VALIDITY,
     GENERATION_YEAR_COLUMN,
@@ -86,6 +87,8 @@ def process(inputs: dict[str, pd.DataFrame], audit: AuditLog, parameters: dict[s
     for formula in FORMULA_COLUMNS:
         audit.step(f"Calculando {formula['column']}")
         add_formula(detail, formula, audit)
+    audit.step(f"Asignando {CONTRACT_COLUMN} a los registros con {', '.join(FORCED_CONTRACT_BY_CONCEPT)} en {CONCEPT_COLUMN}")
+    assign_forced_contract(detail, audit)
     audit.step(f"Asignando {CONTRACT_COLUMN} según {CONCEPT_COLUMN} donde la fórmula da {CONTRACT_ERROR}")
     assign_contract_by_concept(detail, audit)
     audit.step(f"Asignando {VALIDITY_COLUMN}")
@@ -342,7 +345,7 @@ def add_formula(detail: pd.DataFrame, formula: dict, audit: AuditLog) -> None:
 def assign_validity(detail: pd.DataFrame, audit: AuditLog) -> None:
     """VIGENCIA según el CONTRATO y el CONCEPTO de cada registro. Regla TRA-409.
 
-    Si el CONTRATO es un número, la vigencia es el número que sigue a
+    Si el CONTRATO (contract_result) es un número, la vigencia es el número que sigue a
     «CONTRATO_<número>-» en CONCEPTO (CONTRATO_1345-2025 -> 2025). Si el CONTRATO está
     vacío o no es un número, o CONCEPTO no tiene esa expresión, VIGENCIA queda vacía.
     """
@@ -350,7 +353,7 @@ def assign_validity(detail: pd.DataFrame, audit: AuditLog) -> None:
     not_number = not_found = 0
     for concept in detail[CONCEPT_COLUMN]:
         text = "" if is_empty(concept) else str(concept)
-        contract = contract_number(text)
+        contract = contract_result(text)
         if contract is None or not contract.isdigit():
             not_number += 1
             values.append(None)
@@ -380,8 +383,8 @@ def assign_contract_by_concept(detail: pd.DataFrame, audit: AuditLog) -> None:
     error_rows = assigned = 0
     for index, concept in detail[CONCEPT_COLUMN].items():
         text = "" if is_empty(concept) else str(concept)
-        if contract_number(text) is not None:
-            continue    # La fórmula encuentra el contrato: no es #¡VALOR!
+        if contract_result(text) is not None:
+            continue    # La fórmula encuentra el contrato o ya se asignó (TRA-416): no es #¡VALOR!
         error_rows += 1
         value = contract_by_concept(text)
         if value is None:
@@ -404,18 +407,57 @@ def assign_contract_by_concept(detail: pd.DataFrame, audit: AuditLog) -> None:
         )
 
 
-def contract_by_concept(concept: str) -> str | None:
-    """Valor de CONTRATO para el término de CONTRACT_BY_CONCEPT que contiene CONCEPTO.
+def assign_forced_contract(detail: pd.DataFrame, audit: AuditLog) -> None:
+    """CONTRATO según CONCEPTO aunque la fórmula encuentre un contrato. Regla TRA-416.
+
+    Si CONCEPTO contiene un término de FORCED_CONTRACT_BY_CONCEPT (DESPLAZAMIENTO), su valor
+    (GV) reemplaza la fórmula, encuentre o no un número de contrato. Cada cambio queda en
+    Acciones, con lo que habría mostrado la fórmula como valor anterior.
+    """
+    assigned = with_contract = 0
+    for index, concept in detail[CONCEPT_COLUMN].items():
+        text = "" if is_empty(concept) else str(concept)
+        value = contract_by_concept(text, FORCED_CONTRACT_BY_CONCEPT)
+        if value is None:
+            continue
+        assigned += 1
+        formula_result = contract_number(text)
+        if formula_result is not None:
+            with_contract += 1
+        detail.at[index, CONTRACT_COLUMN] = value
+        audit.change(
+            detail.at[index, SOURCE_FILE], detail.at[index, SOURCE_ROW], CONTRACT_COLUMN,
+            CONTRACT_ERROR if formula_result is None else formula_result, value, "TRA-416",
+        )
+    audit.note(
+        f"{CONTRACT_COLUMN} asignado según {CONCEPT_COLUMN} en {assigned} de {len(detail)} registros "
+        f"({with_contract} en los que la fórmula encontraba un contrato)"
+    )
+
+
+def contract_by_concept(concept: str, terms: dict[str, str] = CONTRACT_BY_CONCEPT) -> str | None:
+    """Valor de CONTRATO para el término de `terms` que contiene CONCEPTO.
 
     Compara sin mayúsculas ni tildes (comparable_text), conservando «_» y espacios. Si
     contiene varios términos, gana el más largo; con el mismo largo, el primero de la lista.
     """
     text = comparable_text(concept)
-    found = [term for term in CONTRACT_BY_CONCEPT if comparable_text(term) in text]
+    found = [term for term in terms if comparable_text(term) in text]
     if not found:
         return None
     longest = max(found, key=lambda term: len(comparable_text(term)))
-    return CONTRACT_BY_CONCEPT[longest]
+    return terms[longest]
+
+
+def contract_result(concept: str) -> str | None:
+    """Lo que muestra CONTRATO para ese CONCEPTO antes de la regla TRA-413.
+
+    El valor de la regla TRA-416 (GV) si CONCEPTO contiene uno de sus términos; si no, el
+    resultado de la fórmula (contract_number). VIGENCIA y la Ejecución presupuestal lo usan
+    para trabajar con el CONTRATO que queda en el archivo.
+    """
+    forced = contract_by_concept(concept, FORCED_CONTRACT_BY_CONCEPT)
+    return forced if forced is not None else contract_number(concept)
 
 
 def contract_number(concept: str) -> str | None:
@@ -483,7 +525,7 @@ def add_budget_sources(detail: pd.DataFrame, budget: pd.DataFrame, audit: AuditL
     values, multiple = [], []
     without_contract = not_found = 0
     for concept, validity in zip(detail[CONCEPT_COLUMN], detail[VALIDITY_COLUMN]):
-        contract = contract_number("" if is_empty(concept) else str(concept))
+        contract = contract_result("" if is_empty(concept) else str(concept))
         if contract is None or not contract.isdigit() or is_empty(validity):
             without_contract += 1
             values.append(None)

@@ -252,7 +252,6 @@ CONTRACT_SEPARATORS = [" ", "/", "-"]  # Caracteres que la fórmula cambia por �
 # «PROY_PROD»); con el mismo largo, el primero de esta lista. Si no contiene ninguno, la celda
 # conserva la fórmula (#¡VALOR!) para que el usuario la ajuste manualmente.
 CONTRACT_BY_CONCEPT = {
-    "DESPLAZAMIENTO": "GV",
     "COMPRA_PREDIO": "CP",
     "COMPRA DEL PREDIO": "CP",
     "PROY_PROD": "PROVEEDORES",
@@ -281,6 +280,13 @@ CONTRACT_BY_CONCEPT = {
     "CAJA MENOR": "CM",
     "ADR_PROY_PROD_PIDAR": "PIDAR",
     "ADR__PROY_PROD_PIDAR": "PIDAR",
+}
+# CONTRATO según CONCEPTO siempre, aunque la fórmula encuentre un número de contrato (regla
+# TRA-416): término que se busca en CONCEPTO -> valor de CONTRATO. Prevalece sobre la fórmula y
+# sobre CONTRACT_BY_CONCEPT, y se busca igual (sin mayúsculas ni tildes; gana el más largo). Como
+# el valor no es un número, VIGENCIA queda vacía.
+FORCED_CONTRACT_BY_CONCEPT = {
+    "DESPLAZAMIENTO": "GV",
 }
 CONTRACT_COLUMN = "CONTRATO"
 CONTRACT_ERROR = "#¡VALOR!"   # Lo que muestra Excel cuando la fórmula de CONTRATO no encuentra el contrato
@@ -629,9 +635,13 @@ RULES = {
         "Calcular CONTRATO con la fórmula del Detalle de pago, que toma de CONCEPTO el número que sigue "
         "a «CONTRATO» (por ejemplo, «..._CONTRATO_303-2026_...» -> 303; fórmula de Excel en cada fila)"
     ),
+    "TRA-416": (
+        "Si CONCEPTO contiene DESPLAZAMIENTO (sin distinguir mayúsculas ni tildes), asignar GV a CONTRATO "
+        "siempre, aunque la fórmula encuentre un número de contrato. VIGENCIA queda vacía"
+    ),
     "TRA-413": (
         "Cuando la fórmula de CONTRATO da #¡VALOR!, asignar CONTRATO según el término que contenga "
-        "CONCEPTO (por ejemplo, DESPLAZAMIENTO -> GV, RENTA_BASICA -> RB, CAJA MENOR -> CM), sin "
+        "CONCEPTO (por ejemplo, RENTA_BASICA -> RB, CAJA MENOR -> CM, PENSION -> PS), sin "
         "distinguir mayúsculas ni tildes. Si contiene varios, gana el más largo. Si no contiene ninguno, "
         "se deja la fórmula (#¡VALOR!) para ajustarlo manualmente"
     ),

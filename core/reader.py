@@ -22,12 +22,13 @@ from python_calamine import CalamineWorkbook
 from core.audit import is_empty
 from core.cleaning import clean_text
 from core.settings import SOURCE_FILE, SOURCE_ROW
-from core.stage import InputSpec
+from core.stage import HEADER_AUTO, InputSpec
 from core.writer import SheetStyle, capture_style
 
 
-# Cantidad de filas iniciales en las que se buscan encabezados corridos de lugar.
-HEADER_SEARCH_ROWS = 20
+# Cantidad de filas iniciales en las que se buscan los encabezados: los de una entrada con
+# header_row "auto" y, en las demás, los corridos de lugar (para explicar el error).
+HEADER_SEARCH_ROWS = 30
 
 
 @dataclass
@@ -44,6 +45,8 @@ class ReadResult:
     opened: bool = True
     # Apariencia de la hoja (nombre, encabezados, fuentes, anchos), para repetirla en la salida.
     style: SheetStyle | None = None
+    # Fila de encabezados usada (la encontrada si la entrada la busca: header_row "auto").
+    header_row: int | None = None
 
     @property
     def rows(self) -> int:
@@ -90,8 +93,17 @@ def read_file(file: Any, spec: InputSpec) -> ReadResult:
 
     rows, worksheet = _sheet_rows(workbook, sheet_name)
 
-    header = rows[spec.header_row - 1] if len(rows) >= spec.header_row else ()
-    data_rows = _trim_trailing_empty(rows[spec.header_row:])
+    if spec.header_row == HEADER_AUTO:
+        header_row = _row_with_all_columns(rows, spec)
+        if header_row is None:
+            return ReadResult(name, None, [
+                f"[EST-003] {name}: no se encontró en las primeras {HEADER_SEARCH_ROWS} filas de la hoja "
+                f"'{sheet_name}' una fila con todas las columnas {_quote(list(spec.columns))}."
+            ])
+    else:
+        header_row = spec.header_row
+    header = rows[header_row - 1] if len(rows) >= header_row else ()
+    data_rows = _trim_trailing_empty(rows[header_row:])
     width = max([len(header), *(len(r) for r in data_rows)], default=0)
 
     problems: list[str] = []
@@ -119,13 +131,13 @@ def read_file(file: Any, spec: InputSpec) -> ReadResult:
         # Si los encabezados están en otra fila, los demás problemas serían ruido.
         return ReadResult(name, None, [
             f"[EST-003] {name}: los encabezados están en la fila {found_row} de la hoja '{sheet_name}', "
-            f"pero se esperaban en la fila {spec.header_row}. Verifique que no se hayan agregado "
+            f"pero se esperaban en la fila {header_row}. Verifique que no se hayan agregado "
             "o eliminado filas al inicio del archivo."
         ])
     if missing:
         problems.append(
             f"[EST-003] {name}: faltan las columnas {_quote(missing)} "
-            f"en la fila {spec.header_row} de la hoja '{sheet_name}'."
+            f"en la fila {header_row} de la hoja '{sheet_name}'."
         )
     extra = [c for c in positions if c not in spec.columns]
     if extra and not spec.allow_extra_columns:
@@ -139,15 +151,17 @@ def read_file(file: Any, spec: InputSpec) -> ReadResult:
 
     # La hoja sigue disponible después de cerrar el libro (no se abrió en modo solo lectura).
     # Con la lectura rápida no hay hoja de openpyxl ni apariencia que repetir.
-    style = capture_style(worksheet, spec.header_row, positions) if worksheet is not None else None
+    style = capture_style(worksheet, header_row, positions) if worksheet is not None else None
     columns = list(positions)
     records = []
     for offset, row in enumerate(data_rows):
         record = [row[positions[c]] if positions[c] < len(row) else None for c in columns]
         # Fila real en Excel: la que el usuario puede buscar en su archivo.
-        records.append([*record, name, spec.header_row + 1 + offset])
+        records.append([*record, name, header_row + 1 + offset])
     data = pd.DataFrame(records, columns=[*columns, SOURCE_FILE, SOURCE_ROW], dtype=object)
-    return ReadResult(name, data, [], _title_rows(rows[: spec.header_row - 1], header), style=style)
+    return ReadResult(
+        name, data, [], _title_rows(rows[: header_row - 1], header), style=style, header_row=header_row
+    )
 
 
 def combine(results: list[ReadResult], spec: InputSpec) -> pd.DataFrame:
@@ -192,6 +206,20 @@ def _check_order(name: str, found: list[str], expected: list[str]) -> list[str]:
                 f"En la posición {position} se esperaba '{wanted}' y se encontró '{got}'."
             ]
     return []
+
+
+def _row_with_all_columns(rows: list[tuple], spec: InputSpec) -> int | None:
+    """Primera de las primeras filas que tiene todas las columnas declaradas (header_row "auto").
+
+    Sirve para archivos cuyos encabezados cambian de fila según cómo se exporten (el AP
+    Voucher los trae en la fila 1, 8 o 20). Exigir todas las columnas evita confundir una
+    fila de título con la de encabezados.
+    """
+    expected = set(spec.columns)
+    for number, row in enumerate(rows[:HEADER_SEARCH_ROWS], start=1):
+        if expected <= {clean_text(str(v)) for v in row if v is not None}:
+            return number
+    return None
 
 
 def _find_header_row(rows: list[tuple], spec: InputSpec) -> int | None:

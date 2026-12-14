@@ -16,6 +16,10 @@ from core.settings import MONTH_NAMES
 # Tipos de columna permitidos en la configuración de una entrada.
 COLUMN_TYPES = ("text", "code", "number", "currency", "date")
 
+# Valor de header_row para buscar la fila de encabezados en lugar de exigir una fija: la primera
+# de las primeras filas (HEADER_SEARCH_ROWS en core/reader.py) con todas las columnas declaradas.
+HEADER_AUTO = "auto"
+
 
 @dataclass
 class InputSpec:
@@ -26,7 +30,7 @@ class InputSpec:
     multiple: bool
     required: bool
     sheet: str | None              # None = primera hoja del archivo, sin importar su nombre
-    header_row: int
+    header_row: int | str          # Fila de encabezados (1 = primera) o HEADER_AUTO para buscarla
     # None = estructura todavía sin especificar: solo se verifica que el archivo abra como .xlsx.
     columns: dict[str, str] | None
     allow_extra_columns: bool = False
@@ -59,6 +63,12 @@ def input_specs(stage: ModuleType) -> list[InputSpec]:
             name_contains=data.get("name_contains"),
             fast_read=data.get("fast_read", False),
         )
+        if spec.header_row != HEADER_AUTO and not (isinstance(spec.header_row, int) and spec.header_row >= 1):
+            raise ValueError(
+                f"header_row de la entrada '{key}' debe ser un número de fila (1 o más) o '{HEADER_AUTO}'."
+            )
+        if spec.header_row == HEADER_AUTO and not spec.columns:
+            raise ValueError(f"La entrada '{key}' necesita columns para buscar la fila de encabezados.")
         if per_date and per_date["input"] not in [s.key for s in specs]:
             raise ValueError(
                 f"La entrada '{key}' depende de '{per_date['input']}', que debe declararse antes en INPUTS."

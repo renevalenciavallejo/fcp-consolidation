@@ -1,6 +1,8 @@
 from datetime import datetime
 from io import BytesIO
 
+import pytest
+
 from core.reader import read_file
 from core.settings import SOURCE_FILE, SOURCE_ROW
 from core.stage import InputSpec
@@ -112,6 +114,39 @@ def test_column_order_ignores_allowed_extra_columns():
     spec = InputSpec(**{**SPEC.__dict__, "check_column_order": True, "allow_extra_columns": True})
     file = make_xlsx([["Extra", "Codigo", "Otra", "Valor"], ["x", "1", "y", 1]])
     assert read_file(file, spec).problems == []
+
+
+# --- Fila de encabezados buscada (header_row "auto") ---------------------------
+
+AUTO_SPEC = InputSpec(**{**SPEC.__dict__, "header_row": "auto"})
+
+
+@pytest.mark.parametrize("header_row", [1, 8, 20, 30])
+def test_auto_header_row_is_found(header_row):
+    file = make_xlsx([["Codigo", "Valor"], ["1", 1]], header_row=header_row)
+    for spec in (AUTO_SPEC, InputSpec(**{**AUTO_SPEC.__dict__, "fast_read": True})):
+        result = read_file(file, spec)
+        file.seek(0)
+        assert result.problems == [] and result.header_row == header_row
+        assert list(result.data[SOURCE_ROW]) == [header_row + 1]
+        assert len(result.title_rows) == header_row - 1
+
+
+def test_auto_header_row_needs_all_the_columns():
+    # La fila 2 tiene solo una de las columnas: es un título, no los encabezados.
+    file = make_xlsx([["Reporte de Codigo"], ["Codigo"], ["Codigo", "Valor"], ["1", 1]])
+    result = read_file(file, AUTO_SPEC)
+    assert result.header_row == 3 and list(result.data["Codigo"]) == ["1"]
+
+
+def test_auto_header_row_is_only_searched_in_the_first_30_rows():
+    problems = read_file(make_xlsx([["Codigo", "Valor"], ["1", 1]], header_row=31), AUTO_SPEC).problems
+    assert len(problems) == 1
+    assert "EST-003" in problems[0] and "primeras 30 filas" in problems[0] and "'Valor'" in problems[0]
+
+
+def test_fixed_header_row_is_reported():
+    assert read_file(make_xlsx([["Codigo", "Valor"], ["1", 1]]), SPEC).header_row == 1
 
 
 # --- Lectura rápida (python-calamine) -----------------------------------------
