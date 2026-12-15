@@ -2,6 +2,10 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
+## Sin publicar
+
+- Etapa 4: los registros con DESPLAZAMIENTO en CONCEPTO conservan su número de contrato en CONTRATO, en lugar de cambiarlo por GV. Con él vuelven a tener VIGENCIA y CONTRATO_2, y a buscarse en la Ejecución presupuestal. Solo quedan en GV los que no traen número de contrato (la fórmula da #¡VALOR!; regla TRA-413). Se retira la regla TRA-416.
+
 ## 1.7.0 – 2026-12-14
 
 - Etapa 4: nuevo campo opcional «Entradas contables». Los encabezados se buscan (en el ejemplo están en la fila 6) y solo se exigen las columnas Ref y Descripción Cuenta Alternativa. Si se carga, los registros cuyo comprobante aparece en Ref en una entrada con «MULTAS Y MORA» se marcan con ese texto en la columna nueva MULTAS_ENTRADAS_CONTABLES, a la derecha, y el log de ejecución los lista (regla VAL-402).
