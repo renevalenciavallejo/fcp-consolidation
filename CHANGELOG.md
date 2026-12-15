@@ -2,7 +2,7 @@
 
 Formato: `MAYOR.MENOR.PARCHE`. La versión se define en `pyproject.toml`.
 
-## Sin publicar
+## 1.7.1 – 2026-12-15
 
 - Etapa 4: los registros con DESPLAZAMIENTO en CONCEPTO conservan su número de contrato en CONTRATO, en lugar de cambiarlo por GV. Con él vuelven a tener VIGENCIA y CONTRATO_2, y a buscarse en la Ejecución presupuestal. Solo quedan en GV los que no traen número de contrato (la fórmula da #¡VALOR!; regla TRA-413). Se retira la regla TRA-416.
 
